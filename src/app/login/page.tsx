@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { WarkopLogo } from "@/components/WarkopLogo";
 
 export default function LoginPage() {
@@ -11,7 +11,17 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<"user" | "admin">("user");
   const [error, setError] = useState("");
+  const [registeredNotice, setRegisteredNotice] = useState(false);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("registered") === "1") {
+        setRegisteredNotice(true);
+      }
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,6 +63,12 @@ export default function LoginPage() {
               Sign in to Warkop Rebahan
             </p>
           </div>
+
+          {registeredNotice ? (
+            <div className="mb-5 p-3 rounded-xl bg-green-500/15 border border-green-500/30 text-green-300 text-xs font-medium">
+              Akun berhasil dibuat! Silakan login dengan email & password kamu.
+            </div>
+          ) : null}
 
           {error ? (
             <div className="mb-5 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-medium">

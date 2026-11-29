@@ -7,7 +7,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const full_name = String(body.name || "").trim();
-    const email = String(body.email || "").trim();
+    const email = String(body.email || "").trim().toLowerCase();
     const phone = String(body.phone || "").trim();
     const address = String(body.location || "").trim();
     const rawPassword = String(body.password || "");
@@ -16,6 +16,13 @@ export async function POST(req: Request) {
     if (!full_name || !email || !phone || !address || !rawPassword) {
       return NextResponse.json(
         { error: "Semua field wajib diisi." },
+        { status: 400 }
+      );
+    }
+
+    if (rawPassword.length < 4) {
+      return NextResponse.json(
+        { error: "Password minimal 4 karakter." },
         { status: 400 }
       );
     }

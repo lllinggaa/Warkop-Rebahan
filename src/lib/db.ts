@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import mysql, { type Pool as MysqlPool, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
 import { cookies } from "next/headers";
 import { decodeSignedPayload, encodeSignedPayload } from "./auth";
 import {
@@ -10,22 +11,22 @@ import {
 import type { CartItem, Order, OrderItem, Product, User, UserRole } from "./types";
 
 const CART_COOKIE = "warkop_cart";
+const USERS_COOKIE = "warkop_users";
+const ORDERS_COOKIE = "warkop_orders";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type RowDataPacket = Record<string, any>;
-interface ResultSetHeader {
-  insertId: number;
-  affectedRows: number;
-}
-interface Pool {
+export type StorageMode = "postgres" | "mysql" | "redis" | "cookie-fallback";
+
+interface QueryPool {
+  dialect: "postgres" | "mysql";
   query<T = RowDataPacket[]>(text: string, params?: unknown[]): Promise<[T]>;
 }
 
-interface MemoryStore {
+interface PersistentStore {
   users: User[];
   products: Product[];
   orders: Order[];
   orderItems: OrderItem[];
+  carts: CartItem[];
   nextUserId: number;
   nextProductId: number;
   nextOrderId: number;
@@ -34,33 +35,75 @@ interface MemoryStore {
 }
 
 const globalWithStore = globalThis as typeof globalThis & {
-  __warkopStore?: MemoryStore;
-  __neonPool?: Pool;
+  __warkopStore?: PersistentStore;
+  __dbPool?: QueryPool;
+  __dbSchemaReady?: Promise<void>;
 };
 
-function getMemoryStore(): MemoryStore {
+function createInitialStore(): PersistentStore {
+  return {
+    users: SEED_USERS.map((u) => ({ ...u })),
+    products: SEED_PRODUCTS.map((p) => ({ ...p })),
+    orders: SEED_ORDERS.map((o) => ({ ...o })),
+    orderItems: SEED_ORDER_ITEMS.map((oi) => ({ ...oi })),
+    carts: [],
+    nextUserId: 10,
+    nextProductId: 31,
+    nextOrderId: 58,
+    nextOrderItemId: 28,
+    nextCartId: 38,
+  };
+}
+
+function getMemoryStore(): PersistentStore {
   if (!globalWithStore.__warkopStore) {
-    globalWithStore.__warkopStore = {
-      users: SEED_USERS.map((u) => ({ ...u })),
-      products: SEED_PRODUCTS.map((p) => ({ ...p })),
-      orders: SEED_ORDERS.map((o) => ({ ...o })),
-      orderItems: SEED_ORDER_ITEMS.map((oi) => ({ ...oi })),
-      nextUserId: 10,
-      nextProductId: 31,
-      nextOrderId: 58,
-      nextOrderItemId: 28,
-      nextCartId: 38,
-    };
+    globalWithStore.__warkopStore = createInitialStore();
   }
   return globalWithStore.__warkopStore;
 }
 
-// Thin adapter that keeps the mysql2-style `pool.query(sql, params)` call shape
-// while running against Neon Postgres: `?` placeholders become `$n`, INSERTs
-// return `insertId`, and UPDATE/DELETE return `affectedRows`.
-function createNeonPool(connectionString: string): Pool {
+function getPostgresUri(): string | null {
+  const dbUrl = process.env.DATABASE_URL || "";
+  if (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")) {
+    return dbUrl;
+  }
+  const pgUrl = process.env.POSTGRES_URL || "";
+  if (pgUrl.startsWith("postgres://") || pgUrl.startsWith("postgresql://")) {
+    return pgUrl;
+  }
+  return null;
+}
+
+function hasMySqlConfig(): boolean {
+  return Boolean(
+    process.env.MYSQL_URL ||
+      process.env.DATABASE_URL?.startsWith("mysql") ||
+      process.env.MYSQL_HOST
+  );
+}
+
+function getRedisConfig(): { url: string; token: string } | null {
+  const url =
+    process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || "";
+  const token =
+    process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "";
+  if (url && token) {
+    return { url: url.replace(/\/+$/, ""), token };
+  }
+  return null;
+}
+
+export function getStorageMode(): StorageMode {
+  if (getPostgresUri()) return "postgres";
+  if (hasMySqlConfig()) return "mysql";
+  if (getRedisConfig()) return "redis";
+  return "cookie-fallback";
+}
+
+function createNeonAdapter(connectionString: string): QueryPool {
   const sql = neon(connectionString, { fullResults: true });
   return {
+    dialect: "postgres",
     async query<T = RowDataPacket[]>(text: string, params: unknown[] = []): Promise<[T]> {
       let index = 0;
       let pgText = text.replace(/\?/g, () => `$${++index}`);
@@ -73,7 +116,7 @@ function createNeonPool(connectionString: string): Pool {
         const header: ResultSetHeader = {
           insertId: Number(result.rows[0]?.id ?? 0),
           affectedRows: result.rowCount ?? 0,
-        };
+        } as ResultSetHeader;
         return [header as T];
       }
       return [result.rows as T];
@@ -81,13 +124,342 @@ function createNeonPool(connectionString: string): Pool {
   };
 }
 
-function getPool(): Pool | null {
-  const uri = process.env.DATABASE_URL || process.env.POSTGRES_URL;
-  if (!uri) return null;
-  if (!globalWithStore.__neonPool) {
-    globalWithStore.__neonPool = createNeonPool(uri);
+function createMysqlAdapter(rawPool: MysqlPool): QueryPool {
+  return {
+    dialect: "mysql",
+    async query<T = RowDataPacket[]>(text: string, params: unknown[] = []): Promise<[T]> {
+      const [rows] = await rawPool.query(text, params);
+      return [rows as T];
+    },
+  };
+}
+
+function getPool(): QueryPool | null {
+  if (globalWithStore.__dbPool) return globalWithStore.__dbPool;
+
+  const pgUri = getPostgresUri();
+  if (pgUri) {
+    globalWithStore.__dbPool = createNeonAdapter(pgUri);
+    return globalWithStore.__dbPool;
   }
-  return globalWithStore.__neonPool;
+
+  if (hasMySqlConfig()) {
+    const uri = process.env.MYSQL_URL || process.env.DATABASE_URL;
+    let rawPool: MysqlPool;
+    if (uri) {
+      const needsSsl =
+        process.env.MYSQL_SSL === "true" ||
+        /tidbcloud|aivencloud|psdb\.cloud|railway/i.test(uri);
+      rawPool =
+        needsSsl && !/ssl=/i.test(uri)
+          ? mysql.createPool({
+              uri,
+              ssl: { minVersion: "TLSv1.2", rejectUnauthorized: false },
+              waitForConnections: true,
+              connectionLimit: 5,
+            })
+          : mysql.createPool(uri);
+    } else {
+      rawPool = mysql.createPool({
+        host: process.env.MYSQL_HOST || "localhost",
+        port: Number(process.env.MYSQL_PORT || 3306),
+        user: process.env.MYSQL_USER || "root",
+        password: process.env.MYSQL_PASSWORD || "",
+        database: process.env.MYSQL_DATABASE || "ecommerce",
+        ssl:
+          process.env.MYSQL_SSL === "true"
+            ? { minVersion: "TLSv1.2", rejectUnauthorized: false }
+            : undefined,
+        waitForConnections: true,
+        connectionLimit: 5,
+      });
+    }
+    globalWithStore.__dbPool = createMysqlAdapter(rawPool);
+    return globalWithStore.__dbPool;
+  }
+
+  return null;
+}
+
+async function ensurePostgresSchema(pgUri: string): Promise<void> {
+  const sql = neon(pgUri);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      full_name VARCHAR(100) NOT NULL,
+      email VARCHAR(100) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role VARCHAR(10) NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+      address TEXT NOT NULL DEFAULT '',
+      profile_picture VARCHAR(255) DEFAULT '/profile_picture/default.jpg',
+      phone VARCHAR(20) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      category VARCHAR(50),
+      description TEXT NOT NULL DEFAULT '',
+      price NUMERIC(10,2) NOT NULL,
+      stock INT DEFAULT 0,
+      image VARCHAR(255) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id SERIAL PRIMARY KEY,
+      user_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price NUMERIC(10,2) NOT NULL,
+      quantity INT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS cart_user_id_idx ON cart (user_id)`);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id SERIAL PRIMARY KEY,
+      user_id INT NOT NULL,
+      total NUMERIC(12,2) NOT NULL,
+      status VARCHAR(50) NOT NULL,
+      payment_method VARCHAR(50) NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS orders_user_id_idx ON orders (user_id)`);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id SERIAL PRIMARY KEY,
+      order_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price NUMERIC(12,2) NOT NULL,
+      quantity INT NOT NULL
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items (order_id)`);
+
+  const userRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM users`);
+  if (Number(userRows[0]?.cnt ?? 0) === 0) {
+    for (const u of SEED_USERS) {
+      await sql.query(
+        `INSERT INTO users (id, full_name, email, password, role, address, profile_picture, phone, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
+        [u.id, u.full_name, u.email.toLowerCase(), u.password, u.role, u.address, u.profile_picture, u.phone, u.created_at]
+      );
+    }
+  }
+
+  const prodRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM products`);
+  if (Number(prodRows[0]?.cnt ?? 0) === 0) {
+    for (const p of SEED_PRODUCTS) {
+      await sql.query(
+        `INSERT INTO products (id, name, category, description, price, stock, image, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [p.id, p.name, p.category, p.description, p.price, p.stock, p.image, p.created_at]
+      );
+    }
+  }
+
+  const orderRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM orders`);
+  if (Number(orderRows[0]?.cnt ?? 0) === 0) {
+    for (const o of SEED_ORDERS) {
+      await sql.query(
+        `INSERT INTO orders (id, user_id, total, status, payment_method, address, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+        [o.id, o.user_id, o.total, o.status, o.payment_method, o.address, o.created_at]
+      );
+    }
+    for (const i of SEED_ORDER_ITEMS) {
+      await sql.query(
+        `INSERT INTO order_items (id, order_id, product_name, product_price, quantity)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+        [i.id, i.order_id, i.product_name, i.product_price, i.quantity]
+      );
+    }
+  }
+
+  for (const table of ["users", "products", "cart", "orders", "order_items"]) {
+    await sql.query(
+      `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`
+    );
+  }
+}
+
+async function ensureMySqlSchema(pool: QueryPool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      full_name VARCHAR(100) NOT NULL,
+      email VARCHAR(100) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role ENUM('admin','user') NOT NULL DEFAULT 'user',
+      address TEXT NOT NULL,
+      profile_picture VARCHAR(255) DEFAULT 'profile_picture/default.jpg',
+      phone VARCHAR(20) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      category VARCHAR(50) DEFAULT NULL,
+      description TEXT NOT NULL,
+      price DECIMAL(10,2) NOT NULL,
+      stock INT DEFAULT 0,
+      image VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price DECIMAL(10,2) NOT NULL,
+      quantity INT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      total DECIMAL(10,2) NOT NULL,
+      status VARCHAR(50) NOT NULL,
+      payment_method VARCHAR(50) NOT NULL,
+      address TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      order_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price DECIMAL(10,2) NOT NULL,
+      quantity INT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  const [userCountRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM users"
+  );
+  if (Number(userCountRows[0]?.cnt ?? 0) === 0) {
+    for (const u of SEED_USERS) {
+      await pool.query(
+        "INSERT IGNORE INTO users (id, full_name, email, password, role, address, profile_picture, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          u.id,
+          u.full_name,
+          u.email.toLowerCase(),
+          u.password,
+          u.role,
+          u.address,
+          u.profile_picture,
+          u.phone,
+        ]
+      );
+    }
+  }
+
+  const [productCountRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM products"
+  );
+  if (Number(productCountRows[0]?.cnt ?? 0) === 0) {
+    for (const p of SEED_PRODUCTS) {
+      await pool.query(
+        "INSERT IGNORE INTO products (id, name, category, description, price, stock, image) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [p.id, p.name, p.category, p.description, p.price, p.stock, p.image]
+      );
+    }
+  }
+}
+
+async function getReadyPool(): Promise<QueryPool | null> {
+  const pool = getPool();
+  if (!pool) return null;
+
+  if (!globalWithStore.__dbSchemaReady) {
+    globalWithStore.__dbSchemaReady = (async () => {
+      if (pool.dialect === "postgres") {
+        const pgUri = getPostgresUri();
+        if (pgUri) await ensurePostgresSchema(pgUri);
+      } else {
+        await ensureMySqlSchema(pool);
+      }
+    })().catch((err) => {
+      globalWithStore.__dbSchemaReady = undefined;
+      throw err;
+    });
+  }
+
+  await globalWithStore.__dbSchemaReady;
+  return pool;
+}
+
+// ---------- Redis / Upstash REST Store ----------
+const REDIS_STORE_KEY = "warkop_rebahan:store:v1";
+
+async function redisCommand<T = unknown>(command: unknown[]): Promise<T> {
+  const cfg = getRedisConfig();
+  if (!cfg) throw new Error("Redis is not configured");
+  const res = await fetch(cfg.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(command),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Redis REST error: ${res.status}`);
+  }
+  const data = (await res.json()) as { result: T; error?: string };
+  if (data.error) throw new Error(data.error);
+  return data.result;
+}
+
+async function readRedisStore(): Promise<PersistentStore> {
+  const raw = await redisCommand<string | null>(["GET", REDIS_STORE_KEY]);
+  if (!raw) {
+    const initial = createInitialStore();
+    await writeRedisStore(initial);
+    return initial;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistentStore>;
+    const fallback = createInitialStore();
+    return {
+      users: Array.isArray(parsed.users) ? parsed.users : fallback.users,
+      products: Array.isArray(parsed.products) ? parsed.products : fallback.products,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : fallback.orders,
+      orderItems: Array.isArray(parsed.orderItems) ? parsed.orderItems : fallback.orderItems,
+      carts: Array.isArray(parsed.carts) ? parsed.carts : [],
+      nextUserId: Number(parsed.nextUserId || fallback.nextUserId),
+      nextProductId: Number(parsed.nextProductId || fallback.nextProductId),
+      nextOrderId: Number(parsed.nextOrderId || fallback.nextOrderId),
+      nextOrderItemId: Number(parsed.nextOrderItemId || fallback.nextOrderItemId),
+      nextCartId: Number(parsed.nextCartId || fallback.nextCartId),
+    };
+  } catch {
+    const initial = createInitialStore();
+    await writeRedisStore(initial);
+    return initial;
+  }
+}
+
+async function writeRedisStore(store: PersistentStore): Promise<void> {
+  await redisCommand(["SET", REDIS_STORE_KEY, JSON.stringify(store)]);
 }
 
 export function normalizeAssetPath(path: string | null | undefined, fallback: string): string {
@@ -98,7 +470,17 @@ export function normalizeAssetPath(path: string | null | undefined, fallback: st
   return "/" + path;
 }
 
-// ---------- Cookie Cart (serverless-safe fallback) ----------
+// ---------- Cookie Persistence (serverless-safe fallback) ----------
+function cookieOptions(maxAgeSeconds: number) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+    secure: Boolean(process.env.VERCEL),
+    maxAge: maxAgeSeconds,
+  };
+}
+
 async function readCookieCart(): Promise<CartItem[]> {
   const store = await cookies();
   const raw = store.get(CART_COOKIE)?.value;
@@ -107,23 +489,72 @@ async function readCookieCart(): Promise<CartItem[]> {
 
 async function writeCookieCart(items: CartItem[]): Promise<void> {
   const store = await cookies();
-  store.set(CART_COOKIE, encodeSignedPayload(items), {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    secure: Boolean(process.env.VERCEL),
-    maxAge: 60 * 60 * 24 * 7,
-  });
+  store.set(CART_COOKIE, encodeSignedPayload(items), cookieOptions(60 * 60 * 24 * 7));
+}
+
+async function readCookieUsers(): Promise<User[]> {
+  const store = await cookies();
+  const raw = store.get(USERS_COOKIE)?.value;
+  return decodeSignedPayload<User[]>(raw) ?? [];
+}
+
+async function writeCookieUsers(users: User[]): Promise<void> {
+  const store = await cookies();
+  const compact = users.slice(-8).map((u) => ({
+    ...u,
+    profile_picture: u.profile_picture.startsWith("data:")
+      ? "/profile_picture/default.jpg"
+      : u.profile_picture,
+  }));
+  store.set(USERS_COOKIE, encodeSignedPayload(compact), cookieOptions(60 * 60 * 24 * 30));
+}
+
+async function readCookieOrders(): Promise<Order[]> {
+  const store = await cookies();
+  const raw = store.get(ORDERS_COOKIE)?.value;
+  return decodeSignedPayload<Order[]>(raw) ?? [];
+}
+
+async function writeCookieOrders(orders: Order[]): Promise<void> {
+  const store = await cookies();
+  const compact = orders.slice(-8);
+  store.set(ORDERS_COOKIE, encodeSignedPayload(compact), cookieOptions(60 * 60 * 24 * 30));
+}
+
+async function getMergedFallbackUsers(): Promise<User[]> {
+  const mem = getMemoryStore().users;
+  const cookieUsers = await readCookieUsers();
+  const byId = new Map<number, User>();
+  for (const u of mem) byId.set(u.id, u);
+  for (const u of cookieUsers) byId.set(u.id, u);
+  return Array.from(byId.values());
+}
+
+async function getMergedFallbackOrders(): Promise<Order[]> {
+  const mem = getMemoryStore();
+  const cookieOrders = await readCookieOrders();
+  const byId = new Map<number, Order>();
+  for (const o of mem.orders) {
+    byId.set(o.id, {
+      ...o,
+      items: o.items ?? mem.orderItems.filter((i) => i.order_id === o.id),
+    });
+  }
+  for (const o of cookieOrders) {
+    byId.set(o.id, o);
+  }
+  return Array.from(byId.values()).sort((a, b) => b.id - a.id);
 }
 
 // ---------- Products ----------
 export async function listProducts(filter?: string): Promise<Product[]> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const q = filter?.trim();
+    const op = pool.dialect === "postgres" ? "ILIKE" : "LIKE";
     const [rows] = q
       ? await pool.query<RowDataPacket[]>(
-          "SELECT * FROM products WHERE name ILIKE ? OR category ILIKE ? ORDER BY id DESC",
+          `SELECT * FROM products WHERE name ${op} ? OR category ${op} ? ORDER BY id DESC`,
           [`%${q}%`, `%${q}%`]
         )
       : await pool.query<RowDataPacket[]>("SELECT * FROM products ORDER BY id DESC");
@@ -139,20 +570,20 @@ export async function listProducts(filter?: string): Promise<Product[]> {
     }));
   }
 
-  const mem = getMemoryStore();
+  const store = getRedisConfig() ? await readRedisStore() : getMemoryStore();
   const q = filter?.trim().toLowerCase();
   const filtered = q
-    ? mem.products.filter(
+    ? store.products.filter(
         (p) =>
           p.name.toLowerCase().includes(q) ||
           p.category.toLowerCase().includes(q)
       )
-    : mem.products;
+    : store.products;
   return [...filtered].sort((a, b) => b.id - a.id);
 }
 
 export async function getProductById(id: number): Promise<Product | null> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM products WHERE id = ? LIMIT 1",
@@ -171,7 +602,8 @@ export async function getProductById(id: number): Promise<Product | null> {
       created_at: String(r.created_at ?? ""),
     };
   }
-  return getMemoryStore().products.find((p) => p.id === id) ?? null;
+  const store = getRedisConfig() ? await readRedisStore() : getMemoryStore();
+  return store.products.find((p) => p.id === id) ?? null;
 }
 
 export async function createProduct(input: {
@@ -182,7 +614,7 @@ export async function createProduct(input: {
   stock: number;
   image: string;
 }): Promise<Product> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "INSERT INTO products (name, category, description, price, stock, image) VALUES (?, ?, ?, ?, ?, ?)",
@@ -193,6 +625,18 @@ export async function createProduct(input: {
       ...input,
       created_at: new Date().toISOString(),
     };
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const product: Product = {
+      id: store.nextProductId++,
+      ...input,
+      created_at: new Date().toISOString(),
+    };
+    store.products.push(product);
+    await writeRedisStore(store);
+    return product;
   }
 
   const mem = getMemoryStore();
@@ -209,13 +653,24 @@ export async function updateProduct(
   id: number,
   input: { category: string; price: number; stock: number }
 ): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "UPDATE products SET category = ?, price = ?, stock = ? WHERE id = ?",
       [input.category, input.price, input.stock, id]
     );
     return res.affectedRows > 0;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const p = store.products.find((item) => item.id === id);
+    if (!p) return false;
+    p.category = input.category;
+    p.price = input.price;
+    p.stock = input.stock;
+    await writeRedisStore(store);
+    return true;
   }
 
   const mem = getMemoryStore();
@@ -228,13 +683,22 @@ export async function updateProduct(
 }
 
 export async function deleteProduct(id: number): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "DELETE FROM products WHERE id = ?",
       [id]
     );
     return res.affectedRows > 0;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const idx = store.products.findIndex((p) => p.id === id);
+    if (idx === -1) return false;
+    store.products.splice(idx, 1);
+    await writeRedisStore(store);
+    return true;
   }
 
   const mem = getMemoryStore();
@@ -245,65 +709,71 @@ export async function deleteProduct(id: number): Promise<boolean> {
 }
 
 // ---------- Users ----------
+function mapSqlUser(r: RowDataPacket): User {
+  return {
+    id: Number(r.id),
+    full_name: String(r.full_name),
+    email: String(r.email),
+    password: String(r.password),
+    role: r.role as UserRole,
+    address: String(r.address ?? ""),
+    profile_picture: normalizeAssetPath(
+      String(r.profile_picture ?? ""),
+      "/profile_picture/default.jpg"
+    ),
+    phone: String(r.phone ?? ""),
+    created_at: String(r.created_at ?? ""),
+  };
+}
+
+export async function findUserByEmail(email: string): Promise<User | null> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const pool = await getReadyPool();
+  if (pool) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT * FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
+      [normalizedEmail]
+    );
+    return rows[0] ? mapSqlUser(rows[0]) : null;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return (
+      store.users.find((u) => u.email.toLowerCase() === normalizedEmail) ?? null
+    );
+  }
+
+  const users = await getMergedFallbackUsers();
+  return users.find((u) => u.email.toLowerCase() === normalizedEmail) ?? null;
+}
+
 export async function findUserByEmailAndRole(
   email: string,
   role: UserRole
 ): Promise<User | null> {
-  const pool = getPool();
-  if (pool) {
-    const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT * FROM users WHERE LOWER(email) = LOWER(?) AND role = ? LIMIT 1",
-      [email, role]
-    );
-    if (!rows[0]) return null;
-    const r = rows[0];
-    return {
-      id: Number(r.id),
-      full_name: String(r.full_name),
-      email: String(r.email),
-      password: String(r.password),
-      role: r.role as UserRole,
-      address: String(r.address ?? ""),
-      profile_picture: normalizeAssetPath(
-        String(r.profile_picture ?? ""),
-        "/profile_picture/default.jpg"
-      ),
-      phone: String(r.phone ?? ""),
-      created_at: String(r.created_at ?? ""),
-    };
-  }
-  return (
-    getMemoryStore().users.find(
-      (u) => u.email.toLowerCase() === email.toLowerCase() && u.role === role
-    ) ?? null
-  );
+  const user = await findUserByEmail(email);
+  if (!user || user.role !== role) return null;
+  return user;
 }
 
 export async function findUserById(id: number): Promise<User | null> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM users WHERE id = ? LIMIT 1",
       [id]
     );
-    if (!rows[0]) return null;
-    const r = rows[0];
-    return {
-      id: Number(r.id),
-      full_name: String(r.full_name),
-      email: String(r.email),
-      password: String(r.password),
-      role: r.role as UserRole,
-      address: String(r.address ?? ""),
-      profile_picture: normalizeAssetPath(
-        String(r.profile_picture ?? ""),
-        "/profile_picture/default.jpg"
-      ),
-      phone: String(r.phone ?? ""),
-      created_at: String(r.created_at ?? ""),
-    };
+    return rows[0] ? mapSqlUser(rows[0]) : null;
   }
-  return getMemoryStore().users.find((u) => u.id === id) ?? null;
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return store.users.find((u) => u.id === id) ?? null;
+  }
+
+  const users = await getMergedFallbackUsers();
+  return users.find((u) => u.id === id) ?? null;
 }
 
 export async function createUser(input: {
@@ -314,14 +784,15 @@ export async function createUser(input: {
   address: string;
   phone: string;
 }): Promise<{ ok: true; user: User } | { ok: false; error: string }> {
-  const pool = getPool();
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const pool = await getReadyPool();
   if (pool) {
     try {
       const [res] = await pool.query<ResultSetHeader>(
         "INSERT INTO users (full_name, email, phone, address, password, role) VALUES (?, ?, ?, ?, ?, ?)",
         [
           input.full_name,
-          input.email,
+          normalizedEmail,
           input.phone,
           input.address,
           input.password,
@@ -333,28 +804,56 @@ export async function createUser(input: {
         user: {
           id: res.insertId,
           ...input,
+          email: normalizedEmail,
           profile_picture: "/profile_picture/default.jpg",
           created_at: new Date().toISOString(),
         },
       };
-    } catch {
-      return { ok: false, error: "Email sudah terdaftar atau tidak valid." };
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "ER_DUP_ENTRY" || code === "23505") {
+        return { ok: false, error: "Email sudah terdaftar." };
+      }
+      return { ok: false, error: "Gagal menyimpan akun ke database." };
     }
   }
 
-  const mem = getMemoryStore();
-  if (
-    mem.users.some((u) => u.email.toLowerCase() === input.email.toLowerCase())
-  ) {
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    if (store.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
+      return { ok: false, error: "Email sudah terdaftar." };
+    }
+    const user: User = {
+      id: store.nextUserId++,
+      ...input,
+      email: normalizedEmail,
+      profile_picture: "/profile_picture/default.jpg",
+      created_at: new Date().toISOString(),
+    };
+    store.users.push(user);
+    await writeRedisStore(store);
+    return { ok: true, user };
+  }
+
+  const existing = await getMergedFallbackUsers();
+  if (existing.some((u) => u.email.toLowerCase() === normalizedEmail)) {
     return { ok: false, error: "Email sudah terdaftar." };
   }
+
+  const mem = getMemoryStore();
+  const maxId = existing.reduce((max, u) => Math.max(max, u.id), 9);
+  const newId = Math.max(mem.nextUserId++, maxId + 1);
   const user: User = {
-    id: mem.nextUserId++,
+    id: newId,
     ...input,
+    email: normalizedEmail,
     profile_picture: "/profile_picture/default.jpg",
     created_at: new Date().toISOString(),
   };
   mem.users.push(user);
+
+  const cookieUsers = await readCookieUsers();
+  await writeCookieUsers([...cookieUsers, user]);
   return { ok: true, user };
 }
 
@@ -368,14 +867,15 @@ export async function updateUserProfile(
     profile_picture?: string;
   }
 ): Promise<boolean> {
-  const pool = getPool();
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const pool = await getReadyPool();
   if (pool) {
     if (input.profile_picture) {
       const [res] = await pool.query<ResultSetHeader>(
         "UPDATE users SET full_name = ?, email = ?, phone = COALESCE(?, phone), address = COALESCE(?, address), profile_picture = ? WHERE id = ?",
         [
           input.full_name,
-          input.email,
+          normalizedEmail,
           input.phone ?? null,
           input.address ?? null,
           input.profile_picture,
@@ -388,7 +888,7 @@ export async function updateUserProfile(
       "UPDATE users SET full_name = ?, email = ?, phone = COALESCE(?, phone), address = COALESCE(?, address) WHERE id = ?",
       [
         input.full_name,
-        input.email,
+        normalizedEmail,
         input.phone ?? null,
         input.address ?? null,
         userId,
@@ -397,14 +897,40 @@ export async function updateUserProfile(
     return res.affectedRows > 0;
   }
 
-  const mem = getMemoryStore();
-  const user = mem.users.find((u) => u.id === userId);
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const user = store.users.find((u) => u.id === userId);
+    if (!user) return false;
+    user.full_name = input.full_name;
+    user.email = normalizedEmail;
+    if (input.phone !== undefined) user.phone = input.phone;
+    if (input.address !== undefined) user.address = input.address;
+    if (input.profile_picture) user.profile_picture = input.profile_picture;
+    await writeRedisStore(store);
+    return true;
+  }
+
+  const users = await getMergedFallbackUsers();
+  const user = users.find((u) => u.id === userId);
   if (!user) return false;
-  user.full_name = input.full_name;
-  user.email = input.email;
-  if (input.phone !== undefined) user.phone = input.phone;
-  if (input.address !== undefined) user.address = input.address;
-  if (input.profile_picture) user.profile_picture = input.profile_picture;
+
+  const updated: User = {
+    ...user,
+    full_name: input.full_name,
+    email: normalizedEmail,
+    phone: input.phone !== undefined ? input.phone : user.phone,
+    address: input.address !== undefined ? input.address : user.address,
+    profile_picture: input.profile_picture || user.profile_picture,
+  };
+
+  const mem = getMemoryStore();
+  const memIdx = mem.users.findIndex((u) => u.id === userId);
+  if (memIdx >= 0) mem.users[memIdx] = updated;
+  else mem.users.push(updated);
+
+  const cookieUsers = await readCookieUsers();
+  const filtered = cookieUsers.filter((u) => u.id !== userId);
+  await writeCookieUsers([...filtered, updated]);
   return true;
 }
 
@@ -412,7 +938,7 @@ export async function updateUserPassword(
   userId: number,
   hashedPassword: string
 ): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "UPDATE users SET password = ? WHERE id = ?",
@@ -420,14 +946,34 @@ export async function updateUserPassword(
     );
     return res.affectedRows > 0;
   }
-  const user = getMemoryStore().users.find((u) => u.id === userId);
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const user = store.users.find((u) => u.id === userId);
+    if (!user) return false;
+    user.password = hashedPassword;
+    await writeRedisStore(store);
+    return true;
+  }
+
+  const users = await getMergedFallbackUsers();
+  const user = users.find((u) => u.id === userId);
   if (!user) return false;
-  user.password = hashedPassword;
+
+  const updated: User = { ...user, password: hashedPassword };
+  const mem = getMemoryStore();
+  const memIdx = mem.users.findIndex((u) => u.id === userId);
+  if (memIdx >= 0) mem.users[memIdx] = updated;
+  else mem.users.push(updated);
+
+  const cookieUsers = await readCookieUsers();
+  const filtered = cookieUsers.filter((u) => u.id !== userId);
+  await writeCookieUsers([...filtered, updated]);
   return true;
 }
 
 export async function deleteUser(userId: number): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "DELETE FROM users WHERE id = ?",
@@ -435,16 +981,28 @@ export async function deleteUser(userId: number): Promise<boolean> {
     );
     return res.affectedRows > 0;
   }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const idx = store.users.findIndex((u) => u.id === userId);
+    if (idx === -1) return false;
+    store.users.splice(idx, 1);
+    await writeRedisStore(store);
+    return true;
+  }
+
   const mem = getMemoryStore();
   const idx = mem.users.findIndex((u) => u.id === userId);
-  if (idx === -1) return false;
-  mem.users.splice(idx, 1);
+  if (idx !== -1) mem.users.splice(idx, 1);
+
+  const cookieUsers = await readCookieUsers();
+  await writeCookieUsers(cookieUsers.filter((u) => u.id !== userId));
   return true;
 }
 
 // ---------- Cart ----------
 export async function getCartItems(userId: number): Promise<CartItem[]> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM cart WHERE user_id = ?",
@@ -459,6 +1017,12 @@ export async function getCartItems(userId: number): Promise<CartItem[]> {
       created_at: String(r.created_at ?? ""),
     }));
   }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return store.carts.filter((item) => item.user_id === userId);
+  }
+
   const items = await readCookieCart();
   return items.filter((item) => item.user_id === userId);
 }
@@ -472,7 +1036,7 @@ export async function addToCart(
   if (product.stock <= 0) return { ok: false, error: "Stok produk habis." };
 
   const unitPrice = product.price * 1000;
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [existing] = await pool.query<RowDataPacket[]>(
       "SELECT id, quantity FROM cart WHERE user_id = ? AND product_name = ? LIMIT 1",
@@ -492,6 +1056,27 @@ export async function addToCart(
     return { ok: true };
   }
 
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const existing = store.carts.find(
+      (c) => c.user_id === userId && c.product_name === product.name
+    );
+    if (existing) {
+      existing.quantity += 1;
+    } else {
+      store.carts.push({
+        id: store.nextCartId++,
+        user_id: userId,
+        product_name: product.name,
+        product_price: unitPrice,
+        quantity: 1,
+        created_at: new Date().toISOString(),
+      });
+    }
+    await writeRedisStore(store);
+    return { ok: true };
+  }
+
   const all = await readCookieCart();
   const existing = all.find(
     (c) => c.user_id === userId && c.product_name === product.name
@@ -500,8 +1085,9 @@ export async function addToCart(
     existing.quantity += 1;
   } else {
     const mem = getMemoryStore();
+    const maxCartId = all.reduce((m, c) => Math.max(m, c.id), 37);
     all.push({
-      id: mem.nextCartId++,
+      id: Math.max(mem.nextCartId++, maxCartId + 1),
       user_id: userId,
       product_name: product.name,
       product_price: unitPrice,
@@ -519,7 +1105,7 @@ export async function updateCartQuantity(
   quantity: number
 ): Promise<void> {
   if (quantity <= 0) return;
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     await pool.query(
       "UPDATE cart SET quantity = ? WHERE id = ? AND user_id = ?",
@@ -527,6 +1113,17 @@ export async function updateCartQuantity(
     );
     return;
   }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const item = store.carts.find((c) => c.id === cartId && c.user_id === userId);
+    if (item) {
+      item.quantity = quantity;
+      await writeRedisStore(store);
+    }
+    return;
+  }
+
   const all = await readCookieCart();
   const item = all.find((c) => c.id === cartId && c.user_id === userId);
   if (item) {
@@ -539,7 +1136,7 @@ export async function removeCartItem(
   userId: number,
   cartId: number
 ): Promise<void> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     await pool.query("DELETE FROM cart WHERE id = ? AND user_id = ?", [
       cartId,
@@ -547,6 +1144,16 @@ export async function removeCartItem(
     ]);
     return;
   }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    store.carts = store.carts.filter(
+      (c) => !(c.id === cartId && c.user_id === userId)
+    );
+    await writeRedisStore(store);
+    return;
+  }
+
   const all = await readCookieCart();
   await writeCookieCart(
     all.filter((c) => !(c.id === cartId && c.user_id === userId))
@@ -554,11 +1161,19 @@ export async function removeCartItem(
 }
 
 export async function clearCart(userId: number): Promise<void> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     await pool.query("DELETE FROM cart WHERE user_id = ?", [userId]);
     return;
   }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    store.carts = store.carts.filter((c) => c.user_id !== userId);
+    await writeRedisStore(store);
+    return;
+  }
+
   const all = await readCookieCart();
   await writeCookieCart(all.filter((c) => c.user_id !== userId));
 }
@@ -574,12 +1189,12 @@ export async function placeOrder(
     return { ok: false, error: "Keranjang kosong!" };
   }
 
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     let total = 0;
     for (const item of items) {
       const [pRows] = await pool.query<RowDataPacket[]>(
-        "SELECT stock FROM products WHERE name = ? LIMIT 1",
+        "SELECT stock FROM products WHERE TRIM(name) = TRIM(?) LIMIT 1",
         [item.product_name]
       );
       const stock = Number(pRows[0]?.stock ?? 0);
@@ -603,11 +1218,54 @@ export async function placeOrder(
         [orderId, item.product_name, item.product_price, item.quantity]
       );
       await pool.query(
-        "UPDATE products SET stock = stock - ? WHERE name = ?",
+        "UPDATE products SET stock = GREATEST(0, stock - ?) WHERE TRIM(name) = TRIM(?)",
         [item.quantity, item.product_name]
       );
     }
     await pool.query("DELETE FROM cart WHERE user_id = ?", [userId]);
+    return { ok: true, orderId };
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    let total = 0;
+    for (const item of items) {
+      const product = store.products.find((p) => p.name === item.product_name);
+      const stock = product?.stock ?? 0;
+      if (item.quantity > stock) {
+        return {
+          ok: false,
+          error: `Gagal! Stok produk ${item.product_name} tidak mencukupi (Sisa: ${stock}).`,
+        };
+      }
+      total += item.product_price * item.quantity;
+    }
+
+    const orderId = store.nextOrderId++;
+    store.orders.push({
+      id: orderId,
+      user_id: userId,
+      total,
+      status: "Pending",
+      payment_method: paymentMethod,
+      address,
+      created_at: new Date().toISOString(),
+    });
+
+    for (const item of items) {
+      store.orderItems.push({
+        id: store.nextOrderItemId++,
+        order_id: orderId,
+        product_name: item.product_name,
+        product_price: item.product_price,
+        quantity: item.quantity,
+      });
+      const product = store.products.find((p) => p.name === item.product_name);
+      if (product) product.stock = Math.max(0, product.stock - item.quantity);
+    }
+
+    store.carts = store.carts.filter((c) => c.user_id !== userId);
+    await writeRedisStore(store);
     return { ok: true, orderId };
   }
 
@@ -625,35 +1283,46 @@ export async function placeOrder(
     total += item.product_price * item.quantity;
   }
 
-  const orderId = mem.nextOrderId++;
-  mem.orders.push({
+  const existingOrders = await getMergedFallbackOrders();
+  const maxOrderId = existingOrders.reduce((max, o) => Math.max(max, o.id), 57);
+  const orderId = Math.max(mem.nextOrderId++, maxOrderId + 1);
+  const createdAt = new Date().toISOString();
+
+  const orderItemsForOrder: OrderItem[] = [];
+  for (const item of items) {
+    const oi: OrderItem = {
+      id: mem.nextOrderItemId++,
+      order_id: orderId,
+      product_name: item.product_name,
+      product_price: item.product_price,
+      quantity: item.quantity,
+    };
+    orderItemsForOrder.push(oi);
+    mem.orderItems.push(oi);
+    const product = mem.products.find((p) => p.name === item.product_name);
+    if (product) product.stock = Math.max(0, product.stock - item.quantity);
+  }
+
+  const newOrder: Order = {
     id: orderId,
     user_id: userId,
     total,
     status: "Pending",
     payment_method: paymentMethod,
     address,
-    created_at: new Date().toISOString(),
-  });
+    created_at: createdAt,
+    items: orderItemsForOrder,
+  };
+  mem.orders.push(newOrder);
 
-  for (const item of items) {
-    mem.orderItems.push({
-      id: mem.nextOrderItemId++,
-      order_id: orderId,
-      product_name: item.product_name,
-      product_price: item.product_price,
-      quantity: item.quantity,
-    });
-    const product = mem.products.find((p) => p.name === item.product_name);
-    if (product) product.stock = Math.max(0, product.stock - item.quantity);
-  }
-
+  const cookieOrders = await readCookieOrders();
+  await writeCookieOrders([...cookieOrders, newOrder]);
   await clearCart(userId);
   return { ok: true, orderId };
 }
 
 export async function getOrdersByUser(userId: number): Promise<Order[]> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM orders WHERE user_id = ? ORDER BY id DESC",
@@ -670,16 +1339,22 @@ export async function getOrdersByUser(userId: number): Promise<Order[]> {
     }));
   }
 
-  return getMemoryStore()
-    .orders.filter((o) => o.user_id === userId)
-    .sort((a, b) => b.id - a.id);
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return store.orders
+      .filter((o) => o.user_id === userId)
+      .sort((a, b) => b.id - a.id);
+  }
+
+  const orders = await getMergedFallbackOrders();
+  return orders.filter((o) => o.user_id === userId);
 }
 
 export async function getOrderByIdForUser(
   orderId: number,
   userId: number
 ): Promise<Order | null> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM orders WHERE id = ? AND user_id = ? LIMIT 1",
@@ -709,19 +1384,24 @@ export async function getOrderByIdForUser(
     };
   }
 
-  const mem = getMemoryStore();
-  const order = mem.orders.find(
-    (o) => o.id === orderId && o.user_id === userId
-  );
-  if (!order) return null;
-  return {
-    ...order,
-    items: mem.orderItems.filter((i) => i.order_id === orderId),
-  };
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const order = store.orders.find(
+      (o) => o.id === orderId && o.user_id === userId
+    );
+    if (!order) return null;
+    return {
+      ...order,
+      items: store.orderItems.filter((i) => i.order_id === orderId),
+    };
+  }
+
+  const orders = await getMergedFallbackOrders();
+  return orders.find((o) => o.id === orderId && o.user_id === userId) ?? null;
 }
 
 export async function listAllOrders(): Promise<Order[]> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
       "SELECT * FROM orders ORDER BY id DESC"
@@ -749,20 +1429,24 @@ export async function listAllOrders(): Promise<Order[]> {
     }));
   }
 
-  const mem = getMemoryStore();
-  return [...mem.orders]
-    .sort((a, b) => b.id - a.id)
-    .map((o) => ({
-      ...o,
-      items: mem.orderItems.filter((i) => i.order_id === o.id),
-    }));
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return [...store.orders]
+      .sort((a, b) => b.id - a.id)
+      .map((o) => ({
+        ...o,
+        items: store.orderItems.filter((i) => i.order_id === o.id),
+      }));
+  }
+
+  return getMergedFallbackOrders();
 }
 
 export async function updateOrderStatus(
   orderId: number,
   status: string
 ): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     const [res] = await pool.query<ResultSetHeader>(
       "UPDATE orders SET status = ? WHERE id = ?",
@@ -771,14 +1455,37 @@ export async function updateOrderStatus(
     return res.affectedRows > 0;
   }
 
-  const order = getMemoryStore().orders.find((o) => o.id === orderId);
-  if (!order) return false;
-  order.status = status;
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) return false;
+    order.status = status;
+    await writeRedisStore(store);
+    return true;
+  }
+
+  const orders = await getMergedFallbackOrders();
+  const target = orders.find((o) => o.id === orderId);
+  if (!target) return false;
+  target.status = status;
+
+  const mem = getMemoryStore();
+  const memOrder = mem.orders.find((o) => o.id === orderId);
+  if (memOrder) memOrder.status = status;
+
+  const cookieOrders = await readCookieOrders();
+  const idx = cookieOrders.findIndex((o) => o.id === orderId);
+  if (idx >= 0) {
+    cookieOrders[idx] = { ...cookieOrders[idx], status };
+    await writeCookieOrders(cookieOrders);
+  } else {
+    await writeCookieOrders([...cookieOrders, target]);
+  }
   return true;
 }
 
 export async function deleteOrder(orderId: number): Promise<boolean> {
-  const pool = getPool();
+  const pool = await getReadyPool();
   if (pool) {
     await pool.query("DELETE FROM order_items WHERE order_id = ?", [orderId]);
     const [res] = await pool.query<ResultSetHeader>(
@@ -788,10 +1495,22 @@ export async function deleteOrder(orderId: number): Promise<boolean> {
     return res.affectedRows > 0;
   }
 
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    store.orderItems = store.orderItems.filter((i) => i.order_id !== orderId);
+    const idx = store.orders.findIndex((o) => o.id === orderId);
+    if (idx === -1) return false;
+    store.orders.splice(idx, 1);
+    await writeRedisStore(store);
+    return true;
+  }
+
   const mem = getMemoryStore();
   mem.orderItems = mem.orderItems.filter((i) => i.order_id !== orderId);
   const idx = mem.orders.findIndex((o) => o.id === orderId);
-  if (idx === -1) return false;
-  mem.orders.splice(idx, 1);
+  if (idx !== -1) mem.orders.splice(idx, 1);
+
+  const cookieOrders = await readCookieOrders();
+  await writeCookieOrders(cookieOrders.filter((o) => o.id !== orderId));
   return true;
 }

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 import { getSessionUser } from "@/lib/auth";
-import { listAllOrders, listProducts } from "@/lib/db";
+import { getStorageMode, listAllOrders, listProducts } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +17,10 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <AdminDashboardClient initialProducts={products} initialOrders={orders} />
+    <AdminDashboardClient
+      initialProducts={products}
+      initialOrders={orders}
+      storageMode={getStorageMode()}
+    />
   );
 }

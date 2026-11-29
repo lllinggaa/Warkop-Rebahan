@@ -9,9 +9,11 @@ import type { Order } from "@/lib/types";
 export function AdminOrdersClient({
   initialOrders,
   monthlyData,
+  storageMode = "cookie-fallback",
 }: {
   initialOrders: Order[];
   monthlyData: { label: string; count: number }[];
+  storageMode?: "postgres" | "mysql" | "redis" | "cookie-fallback";
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>(initialOrders);
@@ -67,6 +69,19 @@ export function AdminOrdersClient({
       </header>
 
       <main className="max-w-7xl mx-auto space-y-10">
+        {storageMode === "cookie-fallback" ? (
+          <div className="p-4 bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs leading-relaxed rounded-xl">
+            <strong className="uppercase tracking-wider text-amber-300">
+              Mode Fallback (Tanpa Database Bersama):
+            </strong>{" "}
+            Order dari perangkat pembeli lain membutuhkan database bersama (
+            <code className="text-white">MYSQL_URL</code> atau{" "}
+            <code className="text-white">UPSTASH_REDIS_REST_URL</code> /{" "}
+            <code className="text-white">KV_REST_API_URL</code>) di Vercel
+            Environment Variables agar tampil lintas perangkat.
+          </div>
+        ) : null}
+
         <div className="oled-card p-8">
           <h2 className="text-xl font-heading font-bold mb-1">
             Sales Analytics
