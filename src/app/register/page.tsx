@@ -31,7 +31,7 @@ export default function RegisterPage() {
         setError(data.error || "Registrasi gagal.");
         return;
       }
-      router.push("/login");
+      router.push("/login?registered=1");
     } catch {
       setError("Terjadi kesalahan jaringan.");
     } finally {

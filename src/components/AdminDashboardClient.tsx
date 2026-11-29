@@ -9,9 +9,11 @@ import type { Order, Product } from "@/lib/types";
 export function AdminDashboardClient({
   initialProducts,
   initialOrders,
+  storageMode = "cookie-fallback",
 }: {
   initialProducts: Product[];
   initialOrders: Order[];
+  storageMode?: "mysql" | "redis" | "cookie-fallback";
 }) {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>(initialProducts);
@@ -240,6 +242,20 @@ export function AdminDashboardClient({
         </div>
 
         <div className="lg:col-span-8 space-y-10">
+          {storageMode === "cookie-fallback" ? (
+            <div className="p-4 bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs leading-relaxed rounded-xl">
+              <strong className="uppercase tracking-wider text-amber-300">
+                Mode Fallback (Tanpa Database Bersama):
+              </strong>{" "}
+              Saat ini Vercel belum terhubung ke database bersama. Order dari
+              perangkat/browser pembeli lain tidak akan masuk ke daftar Admin
+              sampai <code className="text-white">MYSQL_URL</code> atau{" "}
+              <code className="text-white">UPSTASH_REDIS_REST_URL</code> (
+              <code className="text-white">KV_REST_API_URL</code>) ditambahkan
+              di Vercel Environment Variables.
+            </div>
+          ) : null}
+
           {message ? (
             <div className="p-4 bg-green-500/15 border border-green-500/30 text-green-300 text-xs font-medium rounded-xl">
               {message}

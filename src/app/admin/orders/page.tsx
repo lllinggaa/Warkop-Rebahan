@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { AdminOrdersClient } from "@/components/AdminOrdersClient";
 import { getSessionUser } from "@/lib/auth";
-import { listAllOrders } from "@/lib/db";
+import { getStorageMode, listAllOrders } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +27,10 @@ export default async function AdminOrdersPage() {
   }));
 
   return (
-    <AdminOrdersClient initialOrders={orders} monthlyData={monthlyData} />
+    <AdminOrdersClient
+      initialOrders={orders}
+      monthlyData={monthlyData}
+      storageMode={getStorageMode()}
+    />
   );
 }
