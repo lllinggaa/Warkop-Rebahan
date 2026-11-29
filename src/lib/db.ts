@@ -1,4 +1,4 @@
-import mysql, { type Pool, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
+import { neon } from "@neondatabase/serverless";
 import { cookies } from "next/headers";
 import { decodeSignedPayload, encodeSignedPayload } from "./auth";
 import {
@@ -10,6 +10,16 @@ import {
 import type { CartItem, Order, OrderItem, Product, User, UserRole } from "./types";
 
 const CART_COOKIE = "warkop_cart";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type RowDataPacket = Record<string, any>;
+interface ResultSetHeader {
+  insertId: number;
+  affectedRows: number;
+}
+interface Pool {
+  query<T = RowDataPacket[]>(text: string, params?: unknown[]): Promise<[T]>;
+}
 
 interface MemoryStore {
   users: User[];
@@ -25,7 +35,7 @@ interface MemoryStore {
 
 const globalWithStore = globalThis as typeof globalThis & {
   __warkopStore?: MemoryStore;
-  __mysqlPool?: Pool;
+  __neonPool?: Pool;
 };
 
 function getMemoryStore(): MemoryStore {
@@ -45,31 +55,39 @@ function getMemoryStore(): MemoryStore {
   return globalWithStore.__warkopStore;
 }
 
-function hasMySqlConfig(): boolean {
-  return Boolean(
-    process.env.MYSQL_URL ||
-      process.env.DATABASE_URL?.startsWith("mysql") ||
-      process.env.MYSQL_HOST
-  );
+// Thin adapter that keeps the mysql2-style `pool.query(sql, params)` call shape
+// while running against Neon Postgres: `?` placeholders become `$n`, INSERTs
+// return `insertId`, and UPDATE/DELETE return `affectedRows`.
+function createNeonPool(connectionString: string): Pool {
+  const sql = neon(connectionString, { fullResults: true });
+  return {
+    async query<T = RowDataPacket[]>(text: string, params: unknown[] = []): Promise<[T]> {
+      let index = 0;
+      let pgText = text.replace(/\?/g, () => `$${++index}`);
+      const command = text.trim().split(/\s+/)[0].toUpperCase();
+      if (command === "INSERT" && !/returning/i.test(pgText)) {
+        pgText += " RETURNING id";
+      }
+      const result = await sql.query(pgText, params);
+      if (command === "INSERT" || command === "UPDATE" || command === "DELETE") {
+        const header: ResultSetHeader = {
+          insertId: Number(result.rows[0]?.id ?? 0),
+          affectedRows: result.rowCount ?? 0,
+        };
+        return [header as T];
+      }
+      return [result.rows as T];
+    },
+  };
 }
 
 function getPool(): Pool | null {
-  if (!hasMySqlConfig()) return null;
-  if (!globalWithStore.__mysqlPool) {
-    const uri = process.env.MYSQL_URL || process.env.DATABASE_URL;
-    globalWithStore.__mysqlPool = uri
-      ? mysql.createPool(uri)
-      : mysql.createPool({
-          host: process.env.MYSQL_HOST || "localhost",
-          port: Number(process.env.MYSQL_PORT || 3306),
-          user: process.env.MYSQL_USER || "root",
-          password: process.env.MYSQL_PASSWORD || "",
-          database: process.env.MYSQL_DATABASE || "ecommerce",
-          waitForConnections: true,
-          connectionLimit: 5,
-        });
+  const uri = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (!uri) return null;
+  if (!globalWithStore.__neonPool) {
+    globalWithStore.__neonPool = createNeonPool(uri);
   }
-  return globalWithStore.__mysqlPool;
+  return globalWithStore.__neonPool;
 }
 
 export function normalizeAssetPath(path: string | null | undefined, fallback: string): string {
@@ -105,7 +123,7 @@ export async function listProducts(filter?: string): Promise<Product[]> {
     const q = filter?.trim();
     const [rows] = q
       ? await pool.query<RowDataPacket[]>(
-          "SELECT * FROM products WHERE name LIKE ? OR category LIKE ? ORDER BY id DESC",
+          "SELECT * FROM products WHERE name ILIKE ? OR category ILIKE ? ORDER BY id DESC",
           [`%${q}%`, `%${q}%`]
         )
       : await pool.query<RowDataPacket[]>("SELECT * FROM products ORDER BY id DESC");
@@ -234,7 +252,7 @@ export async function findUserByEmailAndRole(
   const pool = getPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT * FROM users WHERE email = ? AND role = ? LIMIT 1",
+      "SELECT * FROM users WHERE LOWER(email) = LOWER(?) AND role = ? LIMIT 1",
       [email, role]
     );
     if (!rows[0]) return null;
