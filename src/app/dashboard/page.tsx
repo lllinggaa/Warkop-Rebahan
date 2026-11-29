@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { UserDashboardClient } from "@/components/UserDashboardClient";
 import { getSessionUser } from "@/lib/auth";
 import { findUserById, getOrdersByUser } from "@/lib/db";
@@ -14,5 +15,10 @@ export default async function DashboardPage() {
   if (!user) redirect("/login");
 
   const orders = await getOrdersByUser(session.userId);
-  return <UserDashboardClient user={user} orders={orders} />;
+  return (
+    <>
+      <AutoRefresh />
+      <UserDashboardClient user={user} orders={orders} />
+    </>
+  );
 }

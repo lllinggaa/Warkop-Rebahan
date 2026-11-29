@@ -18,6 +18,18 @@ export function AdminDashboardClient({
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [prevInitial, setPrevInitial] = useState({
+    products: initialProducts,
+    orders: initialOrders,
+  });
+  if (
+    initialProducts !== prevInitial.products ||
+    initialOrders !== prevInitial.orders
+  ) {
+    setPrevInitial({ products: initialProducts, orders: initialOrders });
+    setProducts(initialProducts);
+    setOrders(initialOrders);
+  }
   const [message, setMessage] = useState("");
 
   // New product form state
@@ -446,6 +458,11 @@ function OrderStatusRow({
   onUpdate: (orderId: number, status: string) => void;
 }) {
   const [status, setStatus] = useState(order.status);
+  const [prevServerStatus, setPrevServerStatus] = useState(order.status);
+  if (order.status !== prevServerStatus) {
+    setPrevServerStatus(order.status);
+    setStatus(order.status);
+  }
 
   return (
     <tr className="hover:bg-white/[0.02] transition-colors">

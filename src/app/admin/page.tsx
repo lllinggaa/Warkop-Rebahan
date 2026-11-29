@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { getSessionUser } from "@/lib/auth";
 import { getStorageMode, listAllOrders, listProducts } from "@/lib/db";
 
@@ -17,10 +18,13 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <AdminDashboardClient
-      initialProducts={products}
-      initialOrders={orders}
-      storageMode={getStorageMode()}
-    />
+    <>
+      <AutoRefresh />
+      <AdminDashboardClient
+        initialProducts={products}
+        initialOrders={orders}
+        storageMode={getStorageMode()}
+      />
+    </>
   );
 }
