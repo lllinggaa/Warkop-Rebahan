@@ -18,3 +18,5 @@ npm run dev
 ## Database (Opsional untuk Produksi)
 - Secara default aplikasi berjalan **zero-config** di Vercel maupun lokal menggunakan seeded data dari `database/ecommerce.sql` + cookie terenkripsi.
 - Untuk menghubungkan ke **MySQL** cloud/lokal, salin `.env.example` ke `.env.local` dan isi `MYSQL_URL` (atau `MYSQL_HOST`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`), lalu import `database/ecommerce.sql`.
+
+- lalallalalalalallala
