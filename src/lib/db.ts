@@ -1,4 +1,5 @@
-import mysql, { type Pool, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
+import { neon } from "@neondatabase/serverless";
+import mysql, { type Pool as MysqlPool, type RowDataPacket, type ResultSetHeader } from "mysql2/promise";
 import { cookies } from "next/headers";
 import { decodeSignedPayload, encodeSignedPayload } from "./auth";
 import {
@@ -13,7 +14,12 @@ const CART_COOKIE = "warkop_cart";
 const USERS_COOKIE = "warkop_users";
 const ORDERS_COOKIE = "warkop_orders";
 
-export type StorageMode = "mysql" | "redis" | "cookie-fallback";
+export type StorageMode = "postgres" | "mysql" | "redis" | "cookie-fallback";
+
+interface QueryPool {
+  dialect: "postgres" | "mysql";
+  query<T = RowDataPacket[]>(text: string, params?: unknown[]): Promise<[T]>;
+}
 
 interface PersistentStore {
   users: User[];
@@ -30,8 +36,8 @@ interface PersistentStore {
 
 const globalWithStore = globalThis as typeof globalThis & {
   __warkopStore?: PersistentStore;
-  __mysqlPool?: Pool;
-  __mysqlSchemaReady?: Promise<void>;
+  __dbPool?: QueryPool;
+  __dbSchemaReady?: Promise<void>;
 };
 
 function createInitialStore(): PersistentStore {
@@ -56,6 +62,18 @@ function getMemoryStore(): PersistentStore {
   return globalWithStore.__warkopStore;
 }
 
+function getPostgresUri(): string | null {
+  const dbUrl = process.env.DATABASE_URL || "";
+  if (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")) {
+    return dbUrl;
+  }
+  const pgUrl = process.env.POSTGRES_URL || "";
+  if (pgUrl.startsWith("postgres://") || pgUrl.startsWith("postgresql://")) {
+    return pgUrl;
+  }
+  return null;
+}
+
 function hasMySqlConfig(): boolean {
   return Boolean(
     process.env.MYSQL_URL ||
@@ -76,29 +94,73 @@ function getRedisConfig(): { url: string; token: string } | null {
 }
 
 export function getStorageMode(): StorageMode {
+  if (getPostgresUri()) return "postgres";
   if (hasMySqlConfig()) return "mysql";
   if (getRedisConfig()) return "redis";
   return "cookie-fallback";
 }
 
-function getPool(): Pool | null {
-  if (!hasMySqlConfig()) return null;
-  if (!globalWithStore.__mysqlPool) {
+function createNeonAdapter(connectionString: string): QueryPool {
+  const sql = neon(connectionString, { fullResults: true });
+  return {
+    dialect: "postgres",
+    async query<T = RowDataPacket[]>(text: string, params: unknown[] = []): Promise<[T]> {
+      let index = 0;
+      let pgText = text.replace(/\?/g, () => `$${++index}`);
+      const command = text.trim().split(/\s+/)[0].toUpperCase();
+      if (command === "INSERT" && !/returning/i.test(pgText)) {
+        pgText += " RETURNING id";
+      }
+      const result = await sql.query(pgText, params);
+      if (command === "INSERT" || command === "UPDATE" || command === "DELETE") {
+        const header: ResultSetHeader = {
+          insertId: Number(result.rows[0]?.id ?? 0),
+          affectedRows: result.rowCount ?? 0,
+        } as ResultSetHeader;
+        return [header as T];
+      }
+      return [result.rows as T];
+    },
+  };
+}
+
+function createMysqlAdapter(rawPool: MysqlPool): QueryPool {
+  return {
+    dialect: "mysql",
+    async query<T = RowDataPacket[]>(text: string, params: unknown[] = []): Promise<[T]> {
+      const [rows] = await rawPool.query(text, params);
+      return [rows as T];
+    },
+  };
+}
+
+function getPool(): QueryPool | null {
+  if (globalWithStore.__dbPool) return globalWithStore.__dbPool;
+
+  const pgUri = getPostgresUri();
+  if (pgUri) {
+    globalWithStore.__dbPool = createNeonAdapter(pgUri);
+    return globalWithStore.__dbPool;
+  }
+
+  if (hasMySqlConfig()) {
     const uri = process.env.MYSQL_URL || process.env.DATABASE_URL;
+    let rawPool: MysqlPool;
     if (uri) {
       const needsSsl =
         process.env.MYSQL_SSL === "true" ||
         /tidbcloud|aivencloud|psdb\.cloud|railway/i.test(uri);
-      globalWithStore.__mysqlPool = needsSsl && !/ssl=/i.test(uri)
-        ? mysql.createPool({
-            uri,
-            ssl: { minVersion: "TLSv1.2", rejectUnauthorized: false },
-            waitForConnections: true,
-            connectionLimit: 5,
-          })
-        : mysql.createPool(uri);
+      rawPool =
+        needsSsl && !/ssl=/i.test(uri)
+          ? mysql.createPool({
+              uri,
+              ssl: { minVersion: "TLSv1.2", rejectUnauthorized: false },
+              waitForConnections: true,
+              connectionLimit: 5,
+            })
+          : mysql.createPool(uri);
     } else {
-      globalWithStore.__mysqlPool = mysql.createPool({
+      rawPool = mysql.createPool({
         host: process.env.MYSQL_HOST || "localhost",
         port: Number(process.env.MYSQL_PORT || 3306),
         user: process.env.MYSQL_USER || "root",
@@ -112,117 +174,235 @@ function getPool(): Pool | null {
         connectionLimit: 5,
       });
     }
+    globalWithStore.__dbPool = createMysqlAdapter(rawPool);
+    return globalWithStore.__dbPool;
   }
-  return globalWithStore.__mysqlPool;
+
+  return null;
 }
 
-async function ensureMySqlSchema(pool: Pool): Promise<void> {
-  if (!globalWithStore.__mysqlSchemaReady) {
-    globalWithStore.__mysqlSchemaReady = (async () => {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS users (
-          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-          full_name VARCHAR(100) NOT NULL,
-          email VARCHAR(100) NOT NULL UNIQUE,
-          password VARCHAR(255) NOT NULL,
-          role ENUM('admin','user') NOT NULL DEFAULT 'user',
-          address TEXT NOT NULL,
-          profile_picture VARCHAR(255) DEFAULT 'profile_picture/default.jpg',
-          phone VARCHAR(20) NOT NULL,
-          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-      `);
+async function ensurePostgresSchema(pgUri: string): Promise<void> {
+  const sql = neon(pgUri);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      full_name VARCHAR(100) NOT NULL,
+      email VARCHAR(100) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role VARCHAR(10) NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+      address TEXT NOT NULL DEFAULT '',
+      profile_picture VARCHAR(255) DEFAULT '/profile_picture/default.jpg',
+      phone VARCHAR(20) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      category VARCHAR(50),
+      description TEXT NOT NULL DEFAULT '',
+      price NUMERIC(10,2) NOT NULL,
+      stock INT DEFAULT 0,
+      image VARCHAR(255) NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id SERIAL PRIMARY KEY,
+      user_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price NUMERIC(10,2) NOT NULL,
+      quantity INT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS cart_user_id_idx ON cart (user_id)`);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id SERIAL PRIMARY KEY,
+      user_id INT NOT NULL,
+      total NUMERIC(12,2) NOT NULL,
+      status VARCHAR(50) NOT NULL,
+      payment_method VARCHAR(50) NOT NULL,
+      address TEXT NOT NULL DEFAULT '',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS orders_user_id_idx ON orders (user_id)`);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id SERIAL PRIMARY KEY,
+      order_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price NUMERIC(12,2) NOT NULL,
+      quantity INT NOT NULL
+    )
+  `);
+  await sql.query(`CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items (order_id)`);
 
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS products (
-          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-          name VARCHAR(100) NOT NULL,
-          category VARCHAR(50) DEFAULT NULL,
-          description TEXT NOT NULL,
-          price DECIMAL(10,2) NOT NULL,
-          stock INT DEFAULT 0,
-          image VARCHAR(255) NOT NULL,
-          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-      `);
-
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS cart (
-          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-          user_id INT NOT NULL,
-          product_name VARCHAR(255) NOT NULL,
-          product_price DECIMAL(10,2) NOT NULL,
-          quantity INT NOT NULL,
-          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-      `);
-
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS orders (
-          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-          user_id INT NOT NULL,
-          total DECIMAL(10,2) NOT NULL,
-          status VARCHAR(50) NOT NULL,
-          payment_method VARCHAR(50) NOT NULL,
-          address TEXT NOT NULL,
-          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-      `);
-
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS order_items (
-          id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-          order_id INT NOT NULL,
-          product_name VARCHAR(255) NOT NULL,
-          product_price DECIMAL(10,2) NOT NULL,
-          quantity INT NOT NULL
-        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-      `);
-
-      const [userCountRows] = await pool.query<RowDataPacket[]>(
-        "SELECT COUNT(*) AS cnt FROM users"
+  const userRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM users`);
+  if (Number(userRows[0]?.cnt ?? 0) === 0) {
+    for (const u of SEED_USERS) {
+      await sql.query(
+        `INSERT INTO users (id, full_name, email, password, role, address, profile_picture, phone, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
+        [u.id, u.full_name, u.email.toLowerCase(), u.password, u.role, u.address, u.profile_picture, u.phone, u.created_at]
       );
-      if (Number(userCountRows[0]?.cnt ?? 0) === 0) {
-        for (const u of SEED_USERS) {
-          await pool.query(
-            "INSERT IGNORE INTO users (id, full_name, email, password, role, address, profile_picture, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            [
-              u.id,
-              u.full_name,
-              u.email,
-              u.password,
-              u.role,
-              u.address,
-              u.profile_picture,
-              u.phone,
-            ]
-          );
-        }
-      }
+    }
+  }
 
-      const [productCountRows] = await pool.query<RowDataPacket[]>(
-        "SELECT COUNT(*) AS cnt FROM products"
+  const prodRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM products`);
+  if (Number(prodRows[0]?.cnt ?? 0) === 0) {
+    for (const p of SEED_PRODUCTS) {
+      await sql.query(
+        `INSERT INTO products (id, name, category, description, price, stock, image, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
+        [p.id, p.name, p.category, p.description, p.price, p.stock, p.image, p.created_at]
       );
-      if (Number(productCountRows[0]?.cnt ?? 0) === 0) {
-        for (const p of SEED_PRODUCTS) {
-          await pool.query(
-            "INSERT IGNORE INTO products (id, name, category, description, price, stock, image) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [p.id, p.name, p.category, p.description, p.price, p.stock, p.image]
-          );
-        }
+    }
+  }
+
+  const orderRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM orders`);
+  if (Number(orderRows[0]?.cnt ?? 0) === 0) {
+    for (const o of SEED_ORDERS) {
+      await sql.query(
+        `INSERT INTO orders (id, user_id, total, status, payment_method, address, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+        [o.id, o.user_id, o.total, o.status, o.payment_method, o.address, o.created_at]
+      );
+    }
+    for (const i of SEED_ORDER_ITEMS) {
+      await sql.query(
+        `INSERT INTO order_items (id, order_id, product_name, product_price, quantity)
+         VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`,
+        [i.id, i.order_id, i.product_name, i.product_price, i.quantity]
+      );
+    }
+  }
+
+  for (const table of ["users", "products", "cart", "orders", "order_items"]) {
+    await sql.query(
+      `SELECT setval(pg_get_serial_sequence('${table}', 'id'), COALESCE((SELECT MAX(id) FROM ${table}), 0) + 1, false)`
+    );
+  }
+}
+
+async function ensureMySqlSchema(pool: QueryPool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      full_name VARCHAR(100) NOT NULL,
+      email VARCHAR(100) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role ENUM('admin','user') NOT NULL DEFAULT 'user',
+      address TEXT NOT NULL,
+      profile_picture VARCHAR(255) DEFAULT 'profile_picture/default.jpg',
+      phone VARCHAR(20) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(100) NOT NULL,
+      category VARCHAR(50) DEFAULT NULL,
+      description TEXT NOT NULL,
+      price DECIMAL(10,2) NOT NULL,
+      stock INT DEFAULT 0,
+      image VARCHAR(255) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS cart (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price DECIMAL(10,2) NOT NULL,
+      quantity INT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT NOT NULL,
+      total DECIMAL(10,2) NOT NULL,
+      status VARCHAR(50) NOT NULL,
+      payment_method VARCHAR(50) NOT NULL,
+      address TEXT NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS order_items (
+      id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      order_id INT NOT NULL,
+      product_name VARCHAR(255) NOT NULL,
+      product_price DECIMAL(10,2) NOT NULL,
+      quantity INT NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  const [userCountRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM users"
+  );
+  if (Number(userCountRows[0]?.cnt ?? 0) === 0) {
+    for (const u of SEED_USERS) {
+      await pool.query(
+        "INSERT IGNORE INTO users (id, full_name, email, password, role, address, profile_picture, phone) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          u.id,
+          u.full_name,
+          u.email.toLowerCase(),
+          u.password,
+          u.role,
+          u.address,
+          u.profile_picture,
+          u.phone,
+        ]
+      );
+    }
+  }
+
+  const [productCountRows] = await pool.query<RowDataPacket[]>(
+    "SELECT COUNT(*) AS cnt FROM products"
+  );
+  if (Number(productCountRows[0]?.cnt ?? 0) === 0) {
+    for (const p of SEED_PRODUCTS) {
+      await pool.query(
+        "INSERT IGNORE INTO products (id, name, category, description, price, stock, image) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [p.id, p.name, p.category, p.description, p.price, p.stock, p.image]
+      );
+    }
+  }
+}
+
+async function getReadyPool(): Promise<QueryPool | null> {
+  const pool = getPool();
+  if (!pool) return null;
+
+  if (!globalWithStore.__dbSchemaReady) {
+    globalWithStore.__dbSchemaReady = (async () => {
+      if (pool.dialect === "postgres") {
+        const pgUri = getPostgresUri();
+        if (pgUri) await ensurePostgresSchema(pgUri);
+      } else {
+        await ensureMySqlSchema(pool);
       }
     })().catch((err) => {
-      globalWithStore.__mysqlSchemaReady = undefined;
+      globalWithStore.__dbSchemaReady = undefined;
       throw err;
     });
   }
-  await globalWithStore.__mysqlSchemaReady;
-}
 
-async function getReadyPool(): Promise<Pool | null> {
-  const pool = getPool();
-  if (!pool) return null;
-  await ensureMySqlSchema(pool);
+  await globalWithStore.__dbSchemaReady;
   return pool;
 }
 
@@ -320,7 +500,6 @@ async function readCookieUsers(): Promise<User[]> {
 
 async function writeCookieUsers(users: User[]): Promise<void> {
   const store = await cookies();
-  // Strip oversized base64 avatars so cookie stays well below browser 4KB limit
   const compact = users.slice(-8).map((u) => ({
     ...u,
     profile_picture: u.profile_picture.startsWith("data:")
@@ -372,9 +551,10 @@ export async function listProducts(filter?: string): Promise<Product[]> {
   const pool = await getReadyPool();
   if (pool) {
     const q = filter?.trim();
+    const op = pool.dialect === "postgres" ? "ILIKE" : "LIKE";
     const [rows] = q
       ? await pool.query<RowDataPacket[]>(
-          "SELECT * FROM products WHERE name LIKE ? OR category LIKE ? ORDER BY id DESC",
+          `SELECT * FROM products WHERE name ${op} ? OR category ${op} ? ORDER BY id DESC`,
           [`%${q}%`, `%${q}%`]
         )
       : await pool.query<RowDataPacket[]>("SELECT * FROM products ORDER BY id DESC");
@@ -529,7 +709,7 @@ export async function deleteProduct(id: number): Promise<boolean> {
 }
 
 // ---------- Users ----------
-function mapMysqlUser(r: RowDataPacket): User {
+function mapSqlUser(r: RowDataPacket): User {
   return {
     id: Number(r.id),
     full_name: String(r.full_name),
@@ -551,10 +731,10 @@ export async function findUserByEmail(email: string): Promise<User | null> {
   const pool = await getReadyPool();
   if (pool) {
     const [rows] = await pool.query<RowDataPacket[]>(
-      "SELECT * FROM users WHERE LOWER(email) = ? LIMIT 1",
+      "SELECT * FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
       [normalizedEmail]
     );
-    return rows[0] ? mapMysqlUser(rows[0]) : null;
+    return rows[0] ? mapSqlUser(rows[0]) : null;
   }
 
   if (getRedisConfig()) {
@@ -584,7 +764,7 @@ export async function findUserById(id: number): Promise<User | null> {
       "SELECT * FROM users WHERE id = ? LIMIT 1",
       [id]
     );
-    return rows[0] ? mapMysqlUser(rows[0]) : null;
+    return rows[0] ? mapSqlUser(rows[0]) : null;
   }
 
   if (getRedisConfig()) {
@@ -631,7 +811,7 @@ export async function createUser(input: {
       };
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
-      if (code === "ER_DUP_ENTRY") {
+      if (code === "ER_DUP_ENTRY" || code === "23505") {
         return { ok: false, error: "Email sudah terdaftar." };
       }
       return { ok: false, error: "Gagal menyimpan akun ke database." };
@@ -1014,7 +1194,7 @@ export async function placeOrder(
     let total = 0;
     for (const item of items) {
       const [pRows] = await pool.query<RowDataPacket[]>(
-        "SELECT stock FROM products WHERE name = ? LIMIT 1",
+        "SELECT stock FROM products WHERE TRIM(name) = TRIM(?) LIMIT 1",
         [item.product_name]
       );
       const stock = Number(pRows[0]?.stock ?? 0);
@@ -1038,7 +1218,7 @@ export async function placeOrder(
         [orderId, item.product_name, item.product_price, item.quantity]
       );
       await pool.query(
-        "UPDATE products SET stock = GREATEST(0, stock - ?) WHERE name = ?",
+        "UPDATE products SET stock = GREATEST(0, stock - ?) WHERE TRIM(name) = TRIM(?)",
         [item.quantity, item.product_name]
       );
     }

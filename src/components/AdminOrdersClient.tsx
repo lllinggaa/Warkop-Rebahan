@@ -13,7 +13,7 @@ export function AdminOrdersClient({
 }: {
   initialOrders: Order[];
   monthlyData: { label: string; count: number }[];
-  storageMode?: "mysql" | "redis" | "cookie-fallback";
+  storageMode?: "postgres" | "mysql" | "redis" | "cookie-fallback";
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>(initialOrders);

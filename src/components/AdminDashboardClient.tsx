@@ -13,7 +13,7 @@ export function AdminDashboardClient({
 }: {
   initialProducts: Product[];
   initialOrders: Order[];
-  storageMode?: "mysql" | "redis" | "cookie-fallback";
+  storageMode?: "postgres" | "mysql" | "redis" | "cookie-fallback";
 }) {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>(initialProducts);

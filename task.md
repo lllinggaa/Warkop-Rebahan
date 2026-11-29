@@ -5,10 +5,11 @@
 - [x] Migrasi penuh proyek PHP ke **Next.js 15 (App Router) + TypeScript + Tailwind CSS v4** agar bisa langsung di-deploy ke **Vercel**
 - [x] Pindahkan seluruh aset gambar (`kategori/`, `product_images/`, `profile_picture/`, `uploads/`, `favicon.png`) ke [public/](file:///C:/Users/Administrator/Documents/warkop-rebahan/public) dan simpan dump SQL di [database/ecommerce.sql](file:///C:/Users/Administrator/Documents/warkop-rebahan/database/ecommerce.sql)
 - [x] Perbaiki bug **Register/Login gagal**, **Checkout "Order tidak ditemukan"**, dan **Admin Orders tidak menampilkan order baru** di Vercel serverless:
-  - Dukungan penuh 3 mode penyimpanan di [src/lib/db.ts](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/lib/db.ts):
-    1. **MySQL** (`MYSQL_URL` / `MYSQL_HOST` / `DATABASE_URL`) — dilengkapi `ensureMySqlSchema()` otomatis (`CREATE TABLE IF NOT EXISTS` + seed awal bila kosong) & dukungan SSL cloud
-    2. **Upstash Redis / Vercel KV REST** (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` atau `KV_REST_API_URL` + `KV_REST_API_TOKEN`) — sinkron lintas perangkat tanpa impor SQL manual
-    3. **Signed Cookie Fallback (`warkop_users`, `warkop_orders`, `warkop_cart`, `warkop_session`)** — memastikan register, login, checkout, dashboard, dan uji coba admin di satu browser tetap persisten meski tanpa DB eksternal
+  - Dukungan penuh 4 mode penyimpanan di [src/lib/db.ts](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/lib/db.ts):
+    1. **Neon Postgres** (`DATABASE_URL` / `POSTGRES_URL`) — otomatis membuat semua tabel & seed data awal (`ensurePostgresSchema()`) pada request pertama tanpa perlu menjalankan script manual
+    2. **MySQL** (`MYSQL_URL` / `MYSQL_HOST` / `DATABASE_URL`) — dilengkapi `ensureMySqlSchema()` otomatis (`CREATE TABLE IF NOT EXISTS` + seed awal bila kosong) & dukungan SSL cloud
+    3. **Upstash Redis / Vercel KV REST** (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` atau `KV_REST_API_URL` + `KV_REST_API_TOKEN`) — sinkron lintas perangkat tanpa impor SQL manual
+    4. **Signed Cookie Fallback (`warkop_users`, `warkop_orders`, `warkop_cart`, `warkop_session`)** — memastikan register, login, checkout, dashboard, dan uji coba admin di satu browser tetap persisten meski tanpa DB eksternal
   - Pesan error login lebih jelas jika role salah (`Customer / User` vs `Store Administrator`), serta banner status mode database di `/admin` & `/admin/orders`
 - [x] Verifikasi `tsc --noEmit`, `npm run build`, serta uji end-to-end API & SSR (`register` -> `login` -> `cart` -> `checkout` -> `dashboard` -> `admin/orders`)
 - [x] Commit dan push perubahan ke GitHub (`origin`)
