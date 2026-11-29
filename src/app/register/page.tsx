@@ -12,7 +12,6 @@ export default function RegisterPage() {
   const [phone, setPhone] = useState("");
   const [location, setLocation] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"user" | "admin">("user");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -24,7 +23,7 @@ export default function RegisterPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, phone, location, password, role }),
+        body: JSON.stringify({ name, email, phone, location, password }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -135,7 +134,7 @@ export default function RegisterPage() {
               </div>
             </div>
 
-            <div className="mb-5">
+            <div className="mb-7">
               <label
                 htmlFor="reg-password"
                 className="block text-xs uppercase tracking-wider font-semibold mb-2 text-gray-300"
@@ -151,30 +150,6 @@ export default function RegisterPage() {
                 required
                 className="w-full p-3.5 rounded-xl text-sm field-input"
               />
-            </div>
-
-            <div className="mb-7">
-              <label
-                htmlFor="reg-role"
-                className="block text-xs uppercase tracking-wider font-semibold mb-2 text-gray-300"
-              >
-                Role
-              </label>
-              <select
-                id="reg-role"
-                value={role}
-                onChange={(e) =>
-                  setRole(e.target.value === "admin" ? "admin" : "user")
-                }
-                className="w-full p-3.5 rounded-xl text-sm field-input cursor-pointer bg-[#05070a]"
-              >
-                <option value="user" className="bg-[#05070a]">
-                  User
-                </option>
-                <option value="admin" className="bg-[#05070a]">
-                  Admin
-                </option>
-              </select>
             </div>
 
             <button

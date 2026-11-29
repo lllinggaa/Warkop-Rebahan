@@ -11,7 +11,7 @@ export async function POST(req: Request) {
     const phone = String(body.phone || "").trim();
     const address = String(body.location || "").trim();
     const rawPassword = String(body.password || "");
-    const role = (body.role === "admin" ? "admin" : "user") as UserRole;
+    const role: UserRole = "user";
 
     if (!full_name || !email || !phone || !address || !rawPassword) {
       return NextResponse.json(
