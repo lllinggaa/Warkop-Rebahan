@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { AdminOrdersClient } from "@/components/AdminOrdersClient";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { getSessionUser } from "@/lib/auth";
 import { getStorageMode, listAllOrders } from "@/lib/db";
 
@@ -27,10 +28,13 @@ export default async function AdminOrdersPage() {
   }));
 
   return (
-    <AdminOrdersClient
-      initialOrders={orders}
-      monthlyData={monthlyData}
-      storageMode={getStorageMode()}
-    />
+    <>
+      <AutoRefresh />
+      <AdminOrdersClient
+        initialOrders={orders}
+        monthlyData={monthlyData}
+        storageMode={getStorageMode()}
+      />
+    </>
   );
 }

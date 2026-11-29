@@ -17,6 +17,11 @@ export function AdminOrdersClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [prevInitialOrders, setPrevInitialOrders] = useState(initialOrders);
+  if (initialOrders !== prevInitialOrders) {
+    setPrevInitialOrders(initialOrders);
+    setOrders(initialOrders);
+  }
 
   async function handleStatusUpdate(orderId: number, status: string) {
     const res = await fetch("/api/admin/orders", {
@@ -184,6 +189,11 @@ function OrderRow({
   onDelete: (id: number) => void;
 }) {
   const [status, setStatus] = useState(order.status);
+  const [prevServerStatus, setPrevServerStatus] = useState(order.status);
+  if (order.status !== prevServerStatus) {
+    setPrevServerStatus(order.status);
+    setStatus(order.status);
+  }
 
   return (
     <tr className="hover:bg-white/[0.03] transition-colors">
