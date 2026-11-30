@@ -215,6 +215,32 @@ export function QrisCheckoutClient({
               </span>
             </div>
           ))}
+          {(() => {
+            const itemsSubtotal = (initialOrder.items ?? []).reduce(
+              (sum, i) => sum + i.product_price * i.quantity,
+              0
+            );
+            const uniqueCode =
+              initialOrder.unique_code && initialOrder.unique_code > 0
+                ? initialOrder.unique_code
+                : Math.max(0, initialOrder.total - itemsSubtotal);
+            return (
+              <>
+                {uniqueCode > 0 && (
+                  <div className="flex justify-between items-center text-amber-300 pt-2 border-t border-white/10">
+                    <span>Kode Unik (Anti-Tabrakan)</span>
+                    <span className="font-mono font-bold">+Rp {uniqueCode}</span>
+                  </div>
+                )}
+                <div className="flex justify-between items-center text-white font-bold pt-2 border-t border-white/10">
+                  <span>Total Terkunci QRIS</span>
+                  <span className="font-mono text-green-400">
+                    Rp {initialOrder.total.toLocaleString("id-ID")}
+                  </span>
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         {/* Bottom Actions */}

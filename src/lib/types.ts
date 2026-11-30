@@ -56,6 +56,7 @@ export interface Order {
   address: string;
   created_at: string;
   merchant_tx_id?: string | null;
+  unique_code?: number;
   items?: OrderItem[];
 }
 

@@ -267,6 +267,7 @@ async function ensurePostgresSchema(pgUri: string): Promise<void> {
   `);
   await sql.query(`CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items (order_id)`);
   await sql.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS merchant_tx_id VARCHAR(120)`);
+  await sql.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS unique_code INT NOT NULL DEFAULT 0`);
   await sql.query(`
     CREATE TABLE IF NOT EXISTS store_settings (
       id INT PRIMARY KEY,
@@ -408,6 +409,11 @@ async function ensureMySqlSchema(pool: QueryPool): Promise<void> {
 
   try {
     await pool.query("ALTER TABLE orders ADD COLUMN merchant_tx_id VARCHAR(120) NULL");
+  } catch {
+    /* column already exists */
+  }
+  try {
+    await pool.query("ALTER TABLE orders ADD COLUMN unique_code INT NOT NULL DEFAULT 0");
   } catch {
     /* column already exists */
   }
@@ -1288,6 +1294,19 @@ export async function clearCart(userId: number): Promise<void> {
 }
 
 // ---------- Orders ----------
+function pickUniqueQrisCode(baseTotal: number, activeTotals: Set<number>): number {
+  const candidates: number[] = [];
+  for (let code = 1; code <= 100; code++) {
+    if (!activeTotals.has(baseTotal + code)) {
+      candidates.push(code);
+    }
+  }
+  if (candidates.length > 0) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+  return Math.floor(Math.random() * 100) + 1;
+}
+
 export async function placeOrder(
   userId: number,
   paymentMethod: string,
@@ -1298,12 +1317,12 @@ export async function placeOrder(
     return { ok: false, error: "Keranjang kosong!" };
   }
 
-  const initialStatus =
-    paymentMethod.trim().toUpperCase() === "QRIS" ? "Menunggu QRIS" : "Pending";
+  const isQris = paymentMethod.trim().toUpperCase() === "QRIS";
+  const initialStatus = isQris ? "Menunggu QRIS" : "Pending";
 
   const pool = await getReadyPool();
   if (pool) {
-    let total = 0;
+    let baseTotal = 0;
     for (const item of items) {
       const [pRows] = await pool.query<RowDataPacket[]>(
         "SELECT stock FROM products WHERE TRIM(name) = TRIM(?) LIMIT 1",
@@ -1316,12 +1335,22 @@ export async function placeOrder(
           error: `Gagal! Stok produk ${item.product_name} tidak mencukupi (Sisa: ${stock}).`,
         };
       }
-      total += item.product_price * item.quantity;
+      baseTotal += item.product_price * item.quantity;
     }
 
+    let uniqueCode = 0;
+    if (isQris) {
+      const [activeRows] = await pool.query<RowDataPacket[]>(
+        "SELECT total FROM orders WHERE status = 'Menunggu QRIS'"
+      );
+      const activeTotals = new Set(activeRows.map((r) => Number(r.total)));
+      uniqueCode = pickUniqueQrisCode(baseTotal, activeTotals);
+    }
+    const total = baseTotal + uniqueCode;
+
     const [orderRes] = await pool.query<ResultSetHeader>(
-      "INSERT INTO orders (user_id, total, status, payment_method, address) VALUES (?, ?, ?, ?, ?)",
-      [userId, total, initialStatus, paymentMethod, address]
+      "INSERT INTO orders (user_id, total, unique_code, status, payment_method, address) VALUES (?, ?, ?, ?, ?, ?)",
+      [userId, total, uniqueCode, initialStatus, paymentMethod, address]
     );
     const orderId = orderRes.insertId;
     for (const item of items) {
@@ -1340,7 +1369,7 @@ export async function placeOrder(
 
   if (getRedisConfig()) {
     const store = await readRedisStore();
-    let total = 0;
+    let baseTotal = 0;
     for (const item of items) {
       const product = store.products.find((p) => p.name === item.product_name);
       const stock = product?.stock ?? 0;
@@ -1350,14 +1379,23 @@ export async function placeOrder(
           error: `Gagal! Stok produk ${item.product_name} tidak mencukupi (Sisa: ${stock}).`,
         };
       }
-      total += item.product_price * item.quantity;
+      baseTotal += item.product_price * item.quantity;
     }
+
+    const activeTotals = new Set(
+      store.orders
+        .filter((o) => o.status === "Menunggu QRIS")
+        .map((o) => Number(o.total))
+    );
+    const uniqueCode = isQris ? pickUniqueQrisCode(baseTotal, activeTotals) : 0;
+    const total = baseTotal + uniqueCode;
 
     const orderId = store.nextOrderId++;
     store.orders.push({
       id: orderId,
       user_id: userId,
       total,
+      unique_code: uniqueCode,
       status: initialStatus,
       payment_method: paymentMethod,
       address,
@@ -1382,7 +1420,7 @@ export async function placeOrder(
   }
 
   const mem = getMemoryStore();
-  let total = 0;
+  let baseTotal = 0;
   for (const item of items) {
     const product = mem.products.find((p) => p.name === item.product_name);
     const stock = product?.stock ?? 0;
@@ -1392,10 +1430,18 @@ export async function placeOrder(
         error: `Gagal! Stok produk ${item.product_name} tidak mencukupi (Sisa: ${stock}).`,
       };
     }
-    total += item.product_price * item.quantity;
+    baseTotal += item.product_price * item.quantity;
   }
 
   const existingOrders = await getMergedFallbackOrders();
+  const activeTotals = new Set(
+    existingOrders
+      .filter((o) => o.status === "Menunggu QRIS")
+      .map((o) => Number(o.total))
+  );
+  const uniqueCode = isQris ? pickUniqueQrisCode(baseTotal, activeTotals) : 0;
+  const total = baseTotal + uniqueCode;
+
   const maxOrderId = existingOrders.reduce((max, o) => Math.max(max, o.id), 57);
   const orderId = Math.max(mem.nextOrderId++, maxOrderId + 1);
   const createdAt = new Date().toISOString();
@@ -1419,6 +1465,7 @@ export async function placeOrder(
     id: orderId,
     user_id: userId,
     total,
+    unique_code: uniqueCode,
     status: initialStatus,
     payment_method: paymentMethod,
     address,
@@ -1444,6 +1491,7 @@ export async function getOrdersByUser(userId: number): Promise<Order[]> {
       id: Number(r.id),
       user_id: Number(r.user_id),
       total: Number(r.total),
+      unique_code: r.unique_code != null ? Number(r.unique_code) : 0,
       status: String(r.status),
       payment_method: String(r.payment_method),
       address: String(r.address),
@@ -1482,6 +1530,7 @@ export async function getOrderByIdForUser(
       id: Number(r.id),
       user_id: Number(r.user_id),
       total: Number(r.total),
+      unique_code: r.unique_code != null ? Number(r.unique_code) : 0,
       status: String(r.status),
       payment_method: String(r.payment_method),
       address: String(r.address),

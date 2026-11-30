@@ -259,7 +259,6 @@ export function CartClient({
                   {[
                     { value: "QRIS", label: "QRIS Dinamis (Otomatis)" },
                     { value: "E-Wallet", label: "Digital E-Wallet" },
-                    { value: "Bank Transfer", label: "Direct Bank Transfer" },
                     { value: "COD", label: "Cash" },
                   ].map((opt) => (
                     <label
@@ -280,6 +279,11 @@ export function CartClient({
                       </span>
                     </label>
                   ))}
+                  {paymentMethod === "QRIS" && (
+                    <p className="text-[11px] text-green-400/90 bg-green-500/10 border border-green-500/20 rounded-xl px-3 py-2">
+                      QRIS otomatis mengunci nominal pesanan + kode unik acak (Rp 1–100) agar transaksi tidak tabrakan.
+                    </p>
+                  )}
                 </div>
 
                 <button
