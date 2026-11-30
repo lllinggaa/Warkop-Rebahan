@@ -100,16 +100,37 @@ export default async function HomePage({
           ) : (
             <>
               <Link
-                href="/login"
+                href="/dashboard"
                 className="text-xs font-semibold uppercase tracking-wider text-gray-200 hover:text-green-400 transition-colors px-3 py-2.5 rounded-xl cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"
               >
-                Login
+                Pesanan
               </Link>
               <Link
-                href="/register"
-                className="text-xs font-bold uppercase tracking-wider bg-green-500 text-black px-5 py-2.5 rounded-xl hover:bg-green-400 transition-colors shadow-md shadow-green-500/20 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"
+                href="/cart"
+                aria-label="Shopping Cart"
+                className="inline-flex items-center justify-center bg-green-500 text-black p-2.5 rounded-xl hover:bg-green-400 transition-colors shadow-md shadow-green-500/20 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"
               >
-                Join
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="w-4 h-4"
+                  aria-hidden="true"
+                >
+                  <circle cx="8" cy="21" r="1" />
+                  <circle cx="19" cy="21" r="1" />
+                  <path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12" />
+                </svg>
+              </Link>
+              <Link
+                href="/login"
+                className="text-xs font-semibold uppercase tracking-wider text-gray-300 border border-white/15 px-3.5 py-2 rounded-xl hover:border-green-500/60 hover:text-green-400 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"
+              >
+                Admin
               </Link>
             </>
           )}
@@ -283,14 +304,7 @@ export default async function HomePage({
                   </div>
 
                   <div className="p-4 bg-white/[0.03] border-t border-white/10 text-center">
-                    {!isLoggedIn ? (
-                      <Link
-                        href="/login"
-                        className="block w-full py-2.5 px-3 bg-white/5 border border-white/10 text-gray-200 hover:border-green-500/60 hover:text-green-400 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"
-                      >
-                        Login to Purchase
-                      </Link>
-                    ) : userRole === "admin" ? (
+                    {userRole === "admin" ? (
                       <Link
                         href="/admin"
                         className="block w-full py-2.5 px-3 bg-green-500/15 text-green-400 rounded-xl text-xs font-bold uppercase tracking-wider border border-green-500/30 hover:bg-green-500 hover:text-black transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500"

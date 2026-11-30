@@ -9,9 +9,11 @@ import type { Order, User } from "@/lib/types";
 export function UserDashboardClient({
   user,
   orders,
+  isGuest = false,
 }: {
   user: User;
   orders: Order[];
+  isGuest?: boolean;
 }) {
   const router = useRouter();
   const [fullName, setFullName] = useState(user.full_name);
@@ -70,7 +72,7 @@ export function UserDashboardClient({
   return (
     <div className="p-4 md:p-8 min-h-screen">
       <header className="nav-bar rounded-2xl px-6 py-4 flex justify-between items-center shadow-2xl max-w-6xl mx-auto mb-10">
-        <WarkopLogo href="/" suffix="USER" />
+        <WarkopLogo href="/" suffix={isGuest ? "ORDERS" : "USER"} />
         <div className="flex items-center gap-4">
           <Link
             href="/cart"
@@ -97,145 +99,151 @@ export function UserDashboardClient({
           >
             Back to Shop
           </Link>
-          <a
-            href="/api/auth/logout"
-            className="text-xs font-semibold uppercase bg-red-600/15 text-red-400 border border-red-600/30 px-4 py-2 rounded-xl hover:bg-red-600 hover:text-white transition-colors cursor-pointer"
-          >
-            Logout
-          </a>
+          {!isGuest ? (
+            <a
+              href="/api/auth/logout"
+              className="text-xs font-semibold uppercase bg-red-600/15 text-red-400 border border-red-600/30 px-4 py-2 rounded-xl hover:bg-red-600 hover:text-white transition-colors cursor-pointer"
+            >
+              Logout
+            </a>
+          ) : null}
         </div>
       </header>
 
       <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="space-y-6">
-          <div className="oled-card p-8 text-center border-t-4 border-green-500">
-            <img
-              src={avatarSrc}
-              alt={user.full_name}
-              className="w-32 h-32 rounded-2xl mx-auto object-cover border-2 border-green-500/40 shadow-2xl"
-            />
-            <h2 className="text-xl font-heading font-bold mt-6 uppercase tracking-tight">
-              {user.full_name}
-            </h2>
-            <p className="text-green-400 text-xs mb-4 font-semibold">
-              {user.email}
-            </p>
-            <span className="px-3 py-1 rounded-full bg-green-500/15 text-green-400 text-xs font-bold uppercase tracking-wider border border-green-500/30">
-              Verified Customer
-            </span>
-
-            {message ? (
-              <div className="mt-5 bg-green-500/15 text-green-300 text-xs py-3 px-4 rounded-xl font-semibold border border-green-500/30">
-                {message}
-              </div>
-            ) : null}
-            {error ? (
-              <div className="mt-5 bg-red-500/15 text-red-300 text-xs py-3 px-4 rounded-xl font-semibold border border-red-500/30">
-                {error}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="oled-card p-6">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-gray-300 mb-4">
-              Change Password
-            </h3>
-            <form onSubmit={handlePasswordUpdate} className="space-y-4">
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Set New Password"
-                required
-                className="w-full p-3.5 rounded-xl text-xs field-input"
+        {!isGuest ? (
+          <div className="space-y-6">
+            <div className="oled-card p-8 text-center border-t-4 border-green-500">
+              <img
+                src={avatarSrc}
+                alt={user.full_name}
+                className="w-32 h-32 rounded-2xl mx-auto object-cover border-2 border-green-500/40 shadow-2xl"
               />
-              <button
-                type="submit"
-                className="w-full bg-green-500/15 border border-green-500/30 text-green-400 hover:bg-green-500 hover:text-black py-3.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-              >
-                Update Password
-              </button>
-            </form>
+              <h2 className="text-xl font-heading font-bold mt-6 uppercase tracking-tight">
+                {user.full_name}
+              </h2>
+              <p className="text-green-400 text-xs mb-4 font-semibold">
+                {user.email}
+              </p>
+              <span className="px-3 py-1 rounded-full bg-green-500/15 text-green-400 text-xs font-bold uppercase tracking-wider border border-green-500/30">
+                Verified Customer
+              </span>
+
+              {message ? (
+                <div className="mt-5 bg-green-500/15 text-green-300 text-xs py-3 px-4 rounded-xl font-semibold border border-green-500/30">
+                  {message}
+                </div>
+              ) : null}
+              {error ? (
+                <div className="mt-5 bg-red-500/15 text-red-300 text-xs py-3 px-4 rounded-xl font-semibold border border-red-500/30">
+                  {error}
+                </div>
+              ) : null}
+            </div>
+
+            <div className="oled-card p-6">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-gray-300 mb-4">
+                Change Password
+              </h3>
+              <form onSubmit={handlePasswordUpdate} className="space-y-4">
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Set New Password"
+                  required
+                  className="w-full p-3.5 rounded-xl text-xs field-input"
+                />
+                <button
+                  type="submit"
+                  className="w-full bg-green-500/15 border border-green-500/30 text-green-400 hover:bg-green-500 hover:text-black py-3.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  Update Password
+                </button>
+              </form>
+            </div>
           </div>
-        </div>
+        ) : null}
 
-        <div className="lg:col-span-2 space-y-8">
-          <div className="oled-card p-8">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-green-400 mb-6 border-b border-white/10 pb-4">
-              Account Details
-            </h3>
-            <form
-              onSubmit={handleProfileUpdate}
-              className="grid grid-cols-1 md:grid-cols-2 gap-6"
-            >
-              <div className="md:col-span-2 space-y-2">
-                <label className="text-xs uppercase text-gray-300 font-semibold">
-                  Profile Picture
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={(e) => setProfilePic(e.target.files?.[0] ?? null)}
-                  className="w-full p-2 text-xs text-gray-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:uppercase file:bg-green-500/15 file:text-green-400 hover:file:bg-green-500 hover:file:text-black transition cursor-pointer"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs uppercase text-gray-300 font-semibold">
-                  Full Name
-                </label>
-                <input
-                  type="text"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className="w-full p-3.5 rounded-xl text-sm field-input"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs uppercase text-gray-300 font-semibold">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full p-3.5 rounded-xl text-sm field-input"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs uppercase text-gray-300 font-semibold">
-                  Phone Number
-                </label>
-                <input
-                  type="text"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="w-full p-3.5 rounded-xl text-sm field-input"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs uppercase text-gray-300 font-semibold">
-                  Address
-                </label>
-                <textarea
-                  rows={1}
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  className="w-full p-3.5 rounded-xl text-sm field-input"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="md:col-span-2 bg-green-500 text-black hover:bg-green-400 py-3.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+        <div className={isGuest ? "lg:col-span-3 space-y-8" : "lg:col-span-2 space-y-8"}>
+          {!isGuest ? (
+            <div className="oled-card p-8">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-green-400 mb-6 border-b border-white/10 pb-4">
+                Account Details
+              </h3>
+              <form
+                onSubmit={handleProfileUpdate}
+                className="grid grid-cols-1 md:grid-cols-2 gap-6"
               >
-                Save Changes
-              </button>
-            </form>
-          </div>
+                <div className="md:col-span-2 space-y-2">
+                  <label className="text-xs uppercase text-gray-300 font-semibold">
+                    Profile Picture
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => setProfilePic(e.target.files?.[0] ?? null)}
+                    className="w-full p-2 text-xs text-gray-300 file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-bold file:uppercase file:bg-green-500/15 file:text-green-400 hover:file:bg-green-500 hover:file:text-black transition cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-gray-300 font-semibold">
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="w-full p-3.5 rounded-xl text-sm field-input"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-gray-300 font-semibold">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full p-3.5 rounded-xl text-sm field-input"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-gray-300 font-semibold">
+                    Phone Number
+                  </label>
+                  <input
+                    type="text"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    className="w-full p-3.5 rounded-xl text-sm field-input"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <label className="text-xs uppercase text-gray-300 font-semibold">
+                    Address
+                  </label>
+                  <textarea
+                    rows={1}
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    className="w-full p-3.5 rounded-xl text-sm field-input"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="md:col-span-2 bg-green-500 text-black hover:bg-green-400 py-3.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
+                >
+                  Save Changes
+                </button>
+              </form>
+            </div>
+          ) : null}
 
           <div className="oled-card p-8">
             <h3 className="text-xs font-bold uppercase tracking-wider text-green-400 mb-6 border-b border-white/10 pb-4">

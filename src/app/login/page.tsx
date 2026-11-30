@@ -1,27 +1,16 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { WarkopLogo } from "@/components/WarkopLogo";
 
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"user" | "admin">("user");
+  const [role, setRole] = useState<"user" | "admin">("admin");
   const [error, setError] = useState("");
-  const [registeredNotice, setRegisteredNotice] = useState(false);
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("registered") === "1") {
-        setRegisteredNotice(true);
-      }
-    }
-  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -63,12 +52,6 @@ export default function LoginPage() {
               Sign in to Warkop Rebahan
             </p>
           </div>
-
-          {registeredNotice ? (
-            <div className="mb-5 p-3 rounded-xl bg-green-500/15 border border-green-500/30 text-green-300 text-xs font-medium">
-              Akun berhasil dibuat! Silakan login dengan email & password kamu.
-            </div>
-          ) : null}
 
           {error ? (
             <div className="mb-5 p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-medium">
@@ -147,26 +130,6 @@ export default function LoginPage() {
               {loading ? "Signing In..." : "Sign In Now"}
             </button>
           </form>
-
-          <div className="mt-8 flex flex-col gap-3">
-            <p className="text-center text-xs text-gray-400">
-              New to Warkop Rebahan?
-            </p>
-            <div className="flex gap-3">
-              <Link
-                href="/register"
-                className="flex-1 text-center bg-white/5 border border-white/10 py-3 rounded-xl text-xs font-semibold text-gray-200 hover:border-green-500/60 hover:text-green-400 transition-colors uppercase tracking-wider cursor-pointer"
-              >
-                Create Account
-              </Link>
-              <Link
-                href="/"
-                className="flex-1 text-center bg-white/5 border border-white/10 py-3 rounded-xl text-xs font-semibold text-gray-200 hover:border-green-500/60 hover:text-green-400 transition-colors uppercase tracking-wider cursor-pointer"
-              >
-                Guest View
-              </Link>
-            </div>
-          </div>
         </div>
       </div>
 

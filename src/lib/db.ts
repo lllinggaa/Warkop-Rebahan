@@ -3,6 +3,7 @@ import mysql, { type Pool as MysqlPool, type RowDataPacket, type ResultSetHeader
 import { cookies } from "next/headers";
 import { decodeSignedPayload, encodeSignedPayload } from "./auth";
 import {
+  DEFAULT_ADMIN_USER,
   SEED_ORDERS,
   SEED_ORDER_ITEMS,
   SEED_PRODUCTS,
@@ -284,6 +285,21 @@ async function ensurePostgresSchema(pgUri: string): Promise<void> {
       );
     }
   }
+  await sql.query(
+    `INSERT INTO users (full_name, email, password, role, address, profile_picture, phone, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (email) DO UPDATE SET password = EXCLUDED.password, role = 'admin'`,
+    [
+      DEFAULT_ADMIN_USER.full_name,
+      DEFAULT_ADMIN_USER.email.toLowerCase(),
+      DEFAULT_ADMIN_USER.password,
+      "admin",
+      DEFAULT_ADMIN_USER.address,
+      DEFAULT_ADMIN_USER.profile_picture,
+      DEFAULT_ADMIN_USER.phone,
+      DEFAULT_ADMIN_USER.created_at,
+    ]
+  );
 
   const prodRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM products`);
   if (Number(prodRows[0]?.cnt ?? 0) === 0) {
@@ -416,6 +432,18 @@ async function ensureMySqlSchema(pool: QueryPool): Promise<void> {
       );
     }
   }
+  await pool.query(
+    "INSERT INTO users (full_name, email, password, role, address, profile_picture, phone) VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE password = VALUES(password), role = 'admin'",
+    [
+      DEFAULT_ADMIN_USER.full_name,
+      DEFAULT_ADMIN_USER.email.toLowerCase(),
+      DEFAULT_ADMIN_USER.password,
+      "admin",
+      DEFAULT_ADMIN_USER.address,
+      DEFAULT_ADMIN_USER.profile_picture,
+      DEFAULT_ADMIN_USER.phone,
+    ]
+  );
 
   const [productCountRows] = await pool.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM products"
@@ -485,8 +513,20 @@ async function readRedisStore(): Promise<PersistentStore> {
   try {
     const parsed = JSON.parse(raw) as Partial<PersistentStore>;
     const fallback = createInitialStore();
+    const users = Array.isArray(parsed.users) ? parsed.users : fallback.users;
+    const hasDefaultAdmin = users.some(
+      (u) => u.email.toLowerCase() === DEFAULT_ADMIN_USER.email.toLowerCase()
+    );
+    const syncedUsers = hasDefaultAdmin
+      ? users.map((u) =>
+          u.email.toLowerCase() === DEFAULT_ADMIN_USER.email.toLowerCase()
+            ? { ...u, password: DEFAULT_ADMIN_USER.password, role: "admin" as const }
+            : u
+        )
+      : [...users, DEFAULT_ADMIN_USER];
+
     return {
-      users: Array.isArray(parsed.users) ? parsed.users : fallback.users,
+      users: syncedUsers,
       products: Array.isArray(parsed.products) ? parsed.products : fallback.products,
       orders: Array.isArray(parsed.orders) ? parsed.orders : fallback.orders,
       orderItems: Array.isArray(parsed.orderItems) ? parsed.orderItems : fallback.orderItems,

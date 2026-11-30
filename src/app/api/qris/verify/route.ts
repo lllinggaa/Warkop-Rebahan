@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getBuyerId } from "@/lib/auth";
 import {
   cancelUnpaidOrderForUser,
   getOrderByIdForUser,
@@ -17,8 +17,8 @@ export const dynamic = "force-dynamic";
 const QRIS_EXPIRY_MS = 5 * 60 * 1000;
 
 export async function POST(req: Request) {
-  const session = await getSessionUser();
-  if (!session) {
+  const viewerId = await getBuyerId();
+  if (!viewerId) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
@@ -34,13 +34,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "Order ID tidak valid." }, { status: 400 });
   }
 
-  const order = await getOrderByIdForUser(orderId, session.userId);
+  const order = await getOrderByIdForUser(orderId, viewerId);
   if (!order) {
     return NextResponse.json({ ok: false, error: "Order tidak ditemukan." }, { status: 404 });
   }
 
   if (body.action === "cancel") {
-    const cancelled = await cancelUnpaidOrderForUser(orderId, session.userId);
+    const cancelled = await cancelUnpaidOrderForUser(orderId, viewerId);
     return NextResponse.json({ ok: true, status: cancelled ? "Cancelled" : order.status });
   }
 
@@ -55,7 +55,7 @@ export async function POST(req: Request) {
 
   const createdMs = Date.parse(order.created_at) || Date.now();
   if (Date.now() - createdMs > QRIS_EXPIRY_MS) {
-    await cancelUnpaidOrderForUser(orderId, session.userId);
+    await cancelUnpaidOrderForUser(orderId, viewerId);
     return NextResponse.json({
       ok: true,
       paid: false,

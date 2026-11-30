@@ -6,7 +6,13 @@ import { useState } from "react";
 import { WarkopLogo } from "@/components/WarkopLogo";
 import type { CartItem } from "@/lib/types";
 
-export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
+export function CartClient({
+  initialItems,
+  isGuest = false,
+}: {
+  initialItems: CartItem[];
+  isGuest?: boolean;
+}) {
   const router = useRouter();
   const [items, setItems] = useState<CartItem[]>(initialItems);
   const [address, setAddress] = useState("");
@@ -84,7 +90,7 @@ export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
             href="/dashboard"
             className="hover:text-green-400 transition-colors py-1"
           >
-            Account
+            {isGuest ? "Orders" : "Account"}
           </Link>
           <Link
             href="/cart"
@@ -93,12 +99,21 @@ export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
             Cart
           </Link>
         </nav>
-        <a
-          href="/api/auth/logout"
-          className="text-xs font-semibold uppercase bg-red-600/15 text-red-400 border border-red-600/30 px-4 py-2 rounded-xl hover:bg-red-600 hover:text-white transition-colors cursor-pointer"
-        >
-          Logout
-        </a>
+        {isGuest ? (
+          <Link
+            href="/"
+            className="text-xs font-semibold uppercase bg-green-500/15 text-green-400 border border-green-500/30 px-4 py-2 rounded-xl hover:bg-green-500 hover:text-black transition-colors cursor-pointer"
+          >
+            Kembali ke Menu
+          </Link>
+        ) : (
+          <a
+            href="/api/auth/logout"
+            className="text-xs font-semibold uppercase bg-red-600/15 text-red-400 border border-red-600/30 px-4 py-2 rounded-xl hover:bg-red-600 hover:text-white transition-colors cursor-pointer"
+          >
+            Logout
+          </a>
+        )}
       </header>
 
       <div className="container mx-auto p-4 md:p-8 mt-6">
@@ -231,7 +246,7 @@ export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
                     required
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Es/ Panas, Pedes/ Tidak, dll..."
+                    placeholder="Nama / No. Meja / Es / Panas / Pedes..."
                     className="w-full p-4 rounded-xl text-xs field-input"
                   />
                 </div>

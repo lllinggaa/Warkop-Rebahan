@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { getSessionUser } from "@/lib/auth";
+import { getBuyerId } from "@/lib/auth";
 import { getOrderByIdForUser, getPublicQrisConfig } from "@/lib/db";
 import { QrisCheckoutClient } from "@/components/QrisCheckoutClient";
 
@@ -11,15 +10,11 @@ export default async function CheckoutPage({
 }: {
   searchParams: Promise<{ order_id?: string }>;
 }) {
-  const session = await getSessionUser();
-  if (!session) {
-    redirect("/login");
-  }
-
+  const viewerId = await getBuyerId();
   const params = await searchParams;
   const orderId = Number(params.order_id || 0);
   const order =
-    orderId > 0 ? await getOrderByIdForUser(orderId, session.userId) : null;
+    viewerId && orderId > 0 ? await getOrderByIdForUser(orderId, viewerId) : null;
 
   if (!order) {
     return (

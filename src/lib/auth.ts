@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { SessionUser } from "./types";
 
 const SESSION_COOKIE = "warkop_session";
+const GUEST_COOKIE = "warkop_guest";
 const SECRET =
   process.env.AUTH_SECRET || "warkop-rebahan-local-dev-secret-2026";
 
@@ -77,4 +78,42 @@ export async function setSessionCookie(user: SessionUser): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(SESSION_COOKIE);
+}
+
+export async function getGuestBuyerId(): Promise<number | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get(GUEST_COOKIE)?.value;
+  const parsed = decodeSignedPayload<{ userId: number }>(token);
+  if (!parsed || !Number.isFinite(parsed.userId) || parsed.userId <= 0) {
+    return null;
+  }
+  return parsed.userId;
+}
+
+export async function getOrCreateGuestBuyerId(): Promise<number> {
+  const existing = await getGuestBuyerId();
+  if (existing) return existing;
+
+  const userId = crypto.randomInt(100000, 999999999);
+  const cookieStore = await cookies();
+  cookieStore.set(GUEST_COOKIE, encodeSignedPayload({ userId }), {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    secure: Boolean(process.env.VERCEL),
+    maxAge: 60 * 60 * 24 * 7,
+  });
+  return userId;
+}
+
+export async function getBuyerId(): Promise<number | null> {
+  const session = await getSessionUser();
+  if (session) return session.userId;
+  return getGuestBuyerId();
+}
+
+export async function getOrCreateBuyerId(): Promise<number> {
+  const session = await getSessionUser();
+  if (session) return session.userId;
+  return getOrCreateGuestBuyerId();
 }

@@ -15,10 +15,6 @@ export function AddToCartButton({ productId }: { productId: number }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ productId }),
       });
-      if (res.status === 401) {
-        router.push("/login");
-        return;
-      }
       if (res.ok) {
         router.push("/cart");
         router.refresh();

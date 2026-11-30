@@ -1,5 +1,18 @@
 import type { Order, OrderItem, Product, User } from "./types";
 
+export const DEFAULT_ADMIN_USER: User = {
+  id: 9,
+  full_name: "Admin Warkop",
+  email: "admin@gmail.com",
+  password:
+    "$2a$10$0V2pD/xcgThnUneywYVi/efbz7deytDrL5DE9odaxIAnvl6gXeseC",
+  role: "admin",
+  address: "Warkop Rebahan",
+  profile_picture: "/profile_picture/default.jpg",
+  phone: "088",
+  created_at: "2026-04-01T16:34:03.000Z",
+};
+
 export const SEED_USERS: User[] = [
   {
     id: 8,
@@ -13,18 +26,7 @@ export const SEED_USERS: User[] = [
     phone: "23298293",
     created_at: "2026-04-01T15:00:17.000Z",
   },
-  {
-    id: 9,
-    full_name: "admin",
-    email: "admin1@gmail.com",
-    password:
-      "$2y$10$st5r.YpeIzyJHuCiqN7r8eaSb9xBMbEFEXACwRHG0V43RjYnnk3N2",
-    role: "admin",
-    address: "jakarta",
-    profile_picture: "/profile_picture/default.jpg",
-    phone: "088",
-    created_at: "2026-04-01T16:34:03.000Z",
-  },
+  DEFAULT_ADMIN_USER,
 ];
 
 export const SEED_PRODUCTS: Product[] = [

@@ -48,7 +48,7 @@ export function ProfileClient({ user }: { user: User }) {
     if (!confirm("Permanent delete?")) return;
     const res = await fetch("/api/profile", { method: "DELETE" });
     if (res.ok) {
-      router.push("/register");
+      router.push("/");
       router.refresh();
     }
   }

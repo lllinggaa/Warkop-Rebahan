@@ -18,6 +18,10 @@
   - Integrasi GoPay Merchant / GoBiz (`src/lib/gopay.ts`, `src/lib/gopay-server.ts`) dengan deduplikasi `merchant_tx_id`, matching nominal & waktu order (`SETTLEMENT`/`CAPTURE`), serta kompatibel Vercel serverless (tanpa filesystem write permanen di `process.cwd()` dan tanpa `setInterval` latar belakang)
   - Halaman Admin `/admin/qris` ([src/app/admin/qris/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/qris/page.tsx)) untuk upload foto/string QRIS statis, pengaturan GoBiz Email/Password atau Bearer Token & Merchant ID, test koneksi, dan live QR preview
   - Checkout QRIS Dinamis di `/checkout` ([src/components/QrisCheckoutClient.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/QrisCheckoutClient.tsx), [src/components/QrisDisplay.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/QrisDisplay.tsx)) dengan hitung mundur 5 menit, polling otomatis `POST /api/qris/verify`, tombol batal (restore stok), dan animasi `canvas-confetti` saat `Paid`
+- [x] Mode Tanpa Register + Guest Checkout + Default Admin (`admin@gmail.com` / `admin111`):
+  - Register dinonaktifkan (`/register` redirect ke `/`, `POST /api/auth/register` return `403`), tombol `Join`, `Create Account`, dan `Guest View` di `/login` dihapus
+  - Pembeli dapat langsung **Add to Cart -> `/cart` -> Checkout QRIS -> `/dashboard`** tanpa membuat akun (`warkop_guest` signed cookie di [src/lib/auth.ts](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/lib/auth.ts))
+  - Akun Admin default otomatis tersedia di semua mode penyimpanan (`admin@gmail.com` / `admin111`)
 
 ## Penting untuk Vercel Production (Multi-Device: Pembeli di HP -> Admin di Laptop)
 Agar pesanan yang dibuat pembeli dari perangkat lain langsung muncul di `/admin` dan `/admin/orders`, pasang salah satu database berikut di **Vercel → Project Settings → Environment Variables** (lalu Redeploy):
