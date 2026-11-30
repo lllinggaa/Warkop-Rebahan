@@ -258,7 +258,6 @@ export function CartClient({
 
                   {[
                     { value: "QRIS", label: "QRIS Dinamis (Otomatis)" },
-                    { value: "E-Wallet", label: "Digital E-Wallet" },
                     { value: "COD", label: "Cash" },
                   ].map((opt) => (
                     <label
