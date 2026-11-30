@@ -8,11 +8,33 @@ import {
   SEED_PRODUCTS,
   SEED_USERS,
 } from "./seed-data";
-import type { CartItem, Order, OrderItem, Product, User, UserRole } from "./types";
+import type {
+  CartItem,
+  Order,
+  OrderItem,
+  Product,
+  PublicQrisConfig,
+  StoreSettings,
+  User,
+  UserRole,
+} from "./types";
 
 const CART_COOKIE = "warkop_cart";
 const USERS_COOKIE = "warkop_users";
 const ORDERS_COOKIE = "warkop_orders";
+const SETTINGS_COOKIE = "warkop_settings";
+
+export const DEFAULT_STORE_SETTINGS: StoreSettings = {
+  qrisStaticString: null,
+  qrisImage: null,
+  merchantName: "Warkop Rebahan",
+  qrisNmid: "",
+  gopayEnabled: false,
+  gopayEmail: "",
+  gopayPassword: "",
+  gopayToken: "",
+  gopayMerchantId: "",
+};
 
 export type StorageMode = "postgres" | "mysql" | "redis" | "cookie-fallback";
 
@@ -27,6 +49,7 @@ interface PersistentStore {
   orders: Order[];
   orderItems: OrderItem[];
   carts: CartItem[];
+  settings: StoreSettings;
   nextUserId: number;
   nextProductId: number;
   nextOrderId: number;
@@ -47,6 +70,7 @@ function createInitialStore(): PersistentStore {
     orders: SEED_ORDERS.map((o) => ({ ...o })),
     orderItems: SEED_ORDER_ITEMS.map((oi) => ({ ...oi })),
     carts: [],
+    settings: { ...DEFAULT_STORE_SETTINGS },
     nextUserId: 10,
     nextProductId: 31,
     nextOrderId: 58,
@@ -241,6 +265,14 @@ async function ensurePostgresSchema(pgUri: string): Promise<void> {
     )
   `);
   await sql.query(`CREATE INDEX IF NOT EXISTS order_items_order_id_idx ON order_items (order_id)`);
+  await sql.query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS merchant_tx_id VARCHAR(120)`);
+  await sql.query(`
+    CREATE TABLE IF NOT EXISTS store_settings (
+      id INT PRIMARY KEY,
+      data TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )
+  `);
 
   const userRows = await sql.query(`SELECT COUNT(*)::int AS cnt FROM users`);
   if (Number(userRows[0]?.cnt ?? 0) === 0) {
@@ -350,6 +382,20 @@ async function ensureMySqlSchema(pool: QueryPool): Promise<void> {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS store_settings (
+      id INT NOT NULL PRIMARY KEY,
+      data LONGTEXT NOT NULL,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  try {
+    await pool.query("ALTER TABLE orders ADD COLUMN merchant_tx_id VARCHAR(120) NULL");
+  } catch {
+    /* column already exists */
+  }
+
   const [userCountRows] = await pool.query<RowDataPacket[]>(
     "SELECT COUNT(*) AS cnt FROM users"
   );
@@ -445,6 +491,9 @@ async function readRedisStore(): Promise<PersistentStore> {
       orders: Array.isArray(parsed.orders) ? parsed.orders : fallback.orders,
       orderItems: Array.isArray(parsed.orderItems) ? parsed.orderItems : fallback.orderItems,
       carts: Array.isArray(parsed.carts) ? parsed.carts : [],
+      settings: parsed.settings
+        ? { ...DEFAULT_STORE_SETTINGS, ...parsed.settings }
+        : { ...DEFAULT_STORE_SETTINGS },
       nextUserId: Number(parsed.nextUserId || fallback.nextUserId),
       nextProductId: Number(parsed.nextProductId || fallback.nextProductId),
       nextOrderId: Number(parsed.nextOrderId || fallback.nextOrderId),
@@ -519,6 +568,26 @@ async function writeCookieOrders(orders: Order[]): Promise<void> {
   const store = await cookies();
   const compact = orders.slice(-8);
   store.set(ORDERS_COOKIE, encodeSignedPayload(compact), cookieOptions(60 * 60 * 24 * 30));
+}
+
+async function readCookieSettings(): Promise<StoreSettings | null> {
+  const store = await cookies();
+  const raw = store.get(SETTINGS_COOKIE)?.value;
+  const parsed = decodeSignedPayload<Partial<StoreSettings>>(raw);
+  if (!parsed) return null;
+  return { ...DEFAULT_STORE_SETTINGS, ...parsed };
+}
+
+async function writeCookieSettings(settings: StoreSettings): Promise<void> {
+  const store = await cookies();
+  const compact: StoreSettings = {
+    ...settings,
+    qrisImage:
+      settings.qrisImage && settings.qrisImage.length > 1500
+        ? null
+        : settings.qrisImage,
+  };
+  store.set(SETTINGS_COOKIE, encodeSignedPayload(compact), cookieOptions(60 * 60 * 24 * 30));
 }
 
 async function getMergedFallbackUsers(): Promise<User[]> {
@@ -1189,6 +1258,9 @@ export async function placeOrder(
     return { ok: false, error: "Keranjang kosong!" };
   }
 
+  const initialStatus =
+    paymentMethod.trim().toUpperCase() === "QRIS" ? "Menunggu QRIS" : "Pending";
+
   const pool = await getReadyPool();
   if (pool) {
     let total = 0;
@@ -1208,8 +1280,8 @@ export async function placeOrder(
     }
 
     const [orderRes] = await pool.query<ResultSetHeader>(
-      "INSERT INTO orders (user_id, total, status, payment_method, address) VALUES (?, ?, 'Pending', ?, ?)",
-      [userId, total, paymentMethod, address]
+      "INSERT INTO orders (user_id, total, status, payment_method, address) VALUES (?, ?, ?, ?, ?)",
+      [userId, total, initialStatus, paymentMethod, address]
     );
     const orderId = orderRes.insertId;
     for (const item of items) {
@@ -1246,7 +1318,7 @@ export async function placeOrder(
       id: orderId,
       user_id: userId,
       total,
-      status: "Pending",
+      status: initialStatus,
       payment_method: paymentMethod,
       address,
       created_at: new Date().toISOString(),
@@ -1307,7 +1379,7 @@ export async function placeOrder(
     id: orderId,
     user_id: userId,
     total,
-    status: "Pending",
+    status: initialStatus,
     payment_method: paymentMethod,
     address,
     created_at: createdAt,
@@ -1513,4 +1585,198 @@ export async function deleteOrder(orderId: number): Promise<boolean> {
   const cookieOrders = await readCookieOrders();
   await writeCookieOrders(cookieOrders.filter((o) => o.id !== orderId));
   return true;
+}
+
+// ---------- Store Settings (QRIS & GoPay Merchant) ----------
+export async function getStoreSettings(): Promise<StoreSettings> {
+  const pool = await getReadyPool();
+  if (pool) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT data FROM store_settings WHERE id = 1 LIMIT 1"
+    );
+    if (!rows[0]?.data) return { ...DEFAULT_STORE_SETTINGS };
+    try {
+      const parsed = JSON.parse(String(rows[0].data)) as Partial<StoreSettings>;
+      return { ...DEFAULT_STORE_SETTINGS, ...parsed };
+    } catch {
+      return { ...DEFAULT_STORE_SETTINGS };
+    }
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return { ...DEFAULT_STORE_SETTINGS, ...store.settings };
+  }
+
+  const fromCookie = await readCookieSettings();
+  if (fromCookie) return fromCookie;
+  return { ...DEFAULT_STORE_SETTINGS, ...getMemoryStore().settings };
+}
+
+export async function getPublicQrisConfig(): Promise<PublicQrisConfig> {
+  const s = await getStoreSettings();
+  return {
+    qrisStaticString: s.qrisStaticString,
+    merchantName: s.merchantName,
+    qrisNmid: s.qrisNmid,
+    gopayEnabled: s.gopayEnabled,
+  };
+}
+
+export async function saveStoreSettings(
+  next: Partial<StoreSettings>
+): Promise<StoreSettings> {
+  const current = await getStoreSettings();
+  const merged: StoreSettings = { ...current, ...next };
+  const payload = JSON.stringify(merged);
+
+  const pool = await getReadyPool();
+  if (pool) {
+    if (pool.dialect === "postgres") {
+      await pool.query(
+        `INSERT INTO store_settings (id, data, updated_at) VALUES (1, ?, now())
+         ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+        [payload]
+      );
+    } else {
+      await pool.query(
+        `INSERT INTO store_settings (id, data) VALUES (1, ?)
+         ON DUPLICATE KEY UPDATE data = VALUES(data)`,
+        [payload]
+      );
+    }
+    return merged;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    store.settings = merged;
+    await writeRedisStore(store);
+    return merged;
+  }
+
+  getMemoryStore().settings = merged;
+  await writeCookieSettings(merged);
+  return merged;
+}
+
+export async function listUsedMerchantTxIds(): Promise<Set<string>> {
+  const pool = await getReadyPool();
+  if (pool) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      "SELECT merchant_tx_id FROM orders WHERE merchant_tx_id IS NOT NULL AND merchant_tx_id <> ''"
+    );
+    return new Set(rows.map((r) => String(r.merchant_tx_id)));
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    return new Set(
+      store.orders
+        .map((o) => o.merchant_tx_id)
+        .filter((x): x is string => Boolean(x))
+    );
+  }
+
+  const orders = await getMergedFallbackOrders();
+  return new Set(
+    orders
+      .map((o) => o.merchant_tx_id)
+      .filter((x): x is string => Boolean(x))
+  );
+}
+
+export async function markOrderPaidByQris(
+  orderId: number,
+  merchantTxId: string
+): Promise<boolean> {
+  const pool = await getReadyPool();
+  if (pool) {
+    const [res] = await pool.query<ResultSetHeader>(
+      "UPDATE orders SET status = 'Paid', merchant_tx_id = ? WHERE id = ?",
+      [merchantTxId, orderId]
+    );
+    return res.affectedRows > 0;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const order = store.orders.find((o) => o.id === orderId);
+    if (!order) return false;
+    order.status = "Paid";
+    order.merchant_tx_id = merchantTxId;
+    await writeRedisStore(store);
+    return true;
+  }
+
+  const orders = await getMergedFallbackOrders();
+  const target = orders.find((o) => o.id === orderId);
+  if (!target) return false;
+  target.status = "Paid";
+  target.merchant_tx_id = merchantTxId;
+
+  const mem = getMemoryStore();
+  const memOrder = mem.orders.find((o) => o.id === orderId);
+  if (memOrder) {
+    memOrder.status = "Paid";
+    memOrder.merchant_tx_id = merchantTxId;
+  }
+
+  const cookieOrders = await readCookieOrders();
+  const idx = cookieOrders.findIndex((o) => o.id === orderId);
+  if (idx >= 0) {
+    cookieOrders[idx] = { ...cookieOrders[idx], status: "Paid", merchant_tx_id: merchantTxId };
+    await writeCookieOrders(cookieOrders);
+  } else {
+    await writeCookieOrders([...cookieOrders, target]);
+  }
+  return true;
+}
+
+export async function cancelUnpaidOrderForUser(
+  orderId: number,
+  userId: number
+): Promise<boolean> {
+  const order = await getOrderByIdForUser(orderId, userId);
+  if (!order || order.status !== "Menunggu QRIS") return false;
+
+  const pool = await getReadyPool();
+  if (pool) {
+    const [res] = await pool.query<ResultSetHeader>(
+      "UPDATE orders SET status = 'Cancelled' WHERE id = ? AND user_id = ? AND status = 'Menunggu QRIS'",
+      [orderId, userId]
+    );
+    if (res.affectedRows > 0) {
+      for (const item of order.items ?? []) {
+        await pool.query(
+          "UPDATE products SET stock = stock + ? WHERE TRIM(name) = TRIM(?)",
+          [item.quantity, item.product_name]
+        );
+      }
+      return true;
+    }
+    return false;
+  }
+
+  if (getRedisConfig()) {
+    const store = await readRedisStore();
+    const target = store.orders.find(
+      (o) => o.id === orderId && o.user_id === userId && o.status === "Menunggu QRIS"
+    );
+    if (!target) return false;
+    target.status = "Cancelled";
+    for (const item of store.orderItems.filter((i) => i.order_id === orderId)) {
+      const product = store.products.find((p) => p.name === item.product_name);
+      if (product) product.stock += item.quantity;
+    }
+    await writeRedisStore(store);
+    return true;
+  }
+
+  const mem = getMemoryStore();
+  for (const item of order.items ?? []) {
+    const product = mem.products.find((p) => p.name === item.product_name);
+    if (product) product.stock += item.quantity;
+  }
+  return updateOrderStatus(orderId, "Cancelled");
 }

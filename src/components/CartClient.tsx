@@ -10,7 +10,7 @@ export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
   const router = useRouter();
   const [items, setItems] = useState<CartItem[]>(initialItems);
   const [address, setAddress] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("QRIS");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -242,6 +242,7 @@ export function CartClient({ initialItems }: { initialItems: CartItem[] }) {
                   </span>
 
                   {[
+                    { value: "QRIS", label: "QRIS Dinamis (Otomatis)" },
                     { value: "E-Wallet", label: "Digital E-Wallet" },
                     { value: "Bank Transfer", label: "Direct Bank Transfer" },
                     { value: "COD", label: "Cash" },

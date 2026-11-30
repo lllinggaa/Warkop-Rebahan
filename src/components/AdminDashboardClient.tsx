@@ -142,16 +142,30 @@ export function AdminDashboardClient({
           >
             Analytics
           </Link>
+          <Link
+            href="/admin/qris"
+            className="hover:text-green-400 transition-colors"
+          >
+            QRIS & GoPay
+          </Link>
           <Link href="/" className="hover:text-green-400 transition-colors">
             View Site
           </Link>
         </nav>
-        <a
-          href="/api/auth/logout"
-          className="bg-red-500/15 text-red-400 border border-red-500/30 px-4 py-2 rounded-xl text-xs font-bold uppercase hover:bg-red-500 hover:text-white transition-colors"
-        >
-          Logout
-        </a>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/admin/qris"
+            className="md:hidden bg-green-500/15 text-green-400 border border-green-500/30 px-3 py-2 rounded-xl text-xs font-bold uppercase hover:bg-green-500 hover:text-black transition-colors"
+          >
+            QRIS
+          </Link>
+          <a
+            href="/api/auth/logout"
+            className="bg-red-500/15 text-red-400 border border-red-500/30 px-4 py-2 rounded-xl text-xs font-bold uppercase hover:bg-red-500 hover:text-white transition-colors"
+          >
+            Logout
+          </a>
+        </div>
       </header>
 
       <main className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">
@@ -474,9 +488,13 @@ function OrderStatusRow({
       <td className="py-4">
         <span
           className={`px-2.5 py-1 rounded text-xs font-bold uppercase ${
-            order.status === "Ready To Pickup" || order.status === "Completed"
+            order.status === "Ready To Pickup" ||
+            order.status === "Completed" ||
+            order.status === "Paid"
               ? "bg-green-500/15 text-green-400"
-              : "bg-yellow-500/15 text-yellow-400"
+              : order.status === "Cancelled"
+                ? "bg-red-500/15 text-red-400"
+                : "bg-yellow-500/15 text-yellow-400"
           }`}
         >
           {order.status}
@@ -496,8 +514,11 @@ function OrderStatusRow({
             className="bg-black border border-white/15 text-xs p-1.5 rounded-lg text-white"
           >
             <option value="Pending">Pending</option>
+            <option value="Menunggu QRIS">Menunggu QRIS</option>
+            <option value="Paid">Paid</option>
             <option value="Ready To Pickup">Ready To Pickup</option>
             <option value="Completed">Completed</option>
+            <option value="Cancelled">Cancelled</option>
           </select>
           <button
             type="submit"

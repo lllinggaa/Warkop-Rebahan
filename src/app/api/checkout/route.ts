@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { placeOrder } from "@/lib/db";
+import { getPublicQrisConfig, placeOrder } from "@/lib/db";
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
@@ -17,6 +17,19 @@ export async function POST(req: Request) {
       { error: "Harap isi catatan pesanan dan pilih metode pembayaran." },
       { status: 400 }
     );
+  }
+
+  if (paymentMethod.toUpperCase() === "QRIS") {
+    const qrisCfg = await getPublicQrisConfig();
+    if (!qrisCfg.qrisStaticString) {
+      return NextResponse.json(
+        {
+          error:
+            "QRIS toko belum diatur oleh Admin. Silakan pilih metode pembayaran lain atau hubungi kasir.",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   const result = await placeOrder(user.userId, paymentMethod, address);

@@ -61,6 +61,9 @@ export function AdminOrdersClient({
           <Link href="/admin/orders" className="text-green-400">
             Orders
           </Link>
+          <Link href="/admin/qris" className="hover:text-green-400 transition-colors">
+            QRIS & GoPay
+          </Link>
           <Link href="/" className="hover:text-green-400 transition-colors">
             View Site
           </Link>
@@ -221,6 +224,8 @@ function OrderRow({
             className="text-xs px-2 py-1 rounded bg-black/50 border border-white/15 text-white"
           >
             <option value="Pending">Pending</option>
+            <option value="Menunggu QRIS">Menunggu QRIS</option>
+            <option value="Paid">Paid</option>
             <option value="Ready To Pickup">Ready To Pickup</option>
             <option value="Completed">Completed</option>
             <option value="Cancelled">Cancelled</option>

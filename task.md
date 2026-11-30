@@ -13,6 +13,11 @@
   - Pesan error login lebih jelas jika role salah (`Customer / User` vs `Store Administrator`), serta banner status mode database di `/admin` & `/admin/orders`
 - [x] Verifikasi `tsc --noEmit`, `npm run build`, serta uji end-to-end API & SSR (`register` -> `login` -> `cart` -> `checkout` -> `dashboard` -> `admin/orders`)
 - [x] Commit dan push perubahan ke GitHub (`origin`)
+- [x] Terapkan sistem **QRIS Dinamis EMVCo + Auto-Verifikasi Mutasi GoPay Merchant / GoBiz** (diporting dari `hariq21/web-kasir`):
+  - Generator QRIS Dinamis (`src/lib/qris.ts`) dengan TLV parser, CRC16-CCITT, dan decode foto QRIS statis via `jsQR` + render QR code via `qrcode`
+  - Integrasi GoPay Merchant / GoBiz (`src/lib/gopay.ts`, `src/lib/gopay-server.ts`) dengan deduplikasi `merchant_tx_id`, matching nominal & waktu order (`SETTLEMENT`/`CAPTURE`), serta kompatibel Vercel serverless (tanpa filesystem write permanen di `process.cwd()` dan tanpa `setInterval` latar belakang)
+  - Halaman Admin `/admin/qris` ([src/app/admin/qris/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/qris/page.tsx)) untuk upload foto/string QRIS statis, pengaturan GoBiz Email/Password atau Bearer Token & Merchant ID, test koneksi, dan live QR preview
+  - Checkout QRIS Dinamis di `/checkout` ([src/components/QrisCheckoutClient.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/QrisCheckoutClient.tsx), [src/components/QrisDisplay.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/QrisDisplay.tsx)) dengan hitung mundur 5 menit, polling otomatis `POST /api/qris/verify`, tombol batal (restore stok), dan animasi `canvas-confetti` saat `Paid`
 
 ## Penting untuk Vercel Production (Multi-Device: Pembeli di HP -> Admin di Laptop)
 Agar pesanan yang dibuat pembeli dari perangkat lain langsung muncul di `/admin` dan `/admin/orders`, pasang salah satu database berikut di **Vercel → Project Settings → Environment Variables** (lalu Redeploy):
@@ -25,11 +30,14 @@ Agar pesanan yang dibuat pembeli dari perangkat lain langsung muncul di `/admin`
   - `/login` ([src/app/login/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/login/page.tsx)) & `/register` ([src/app/register/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/register/page.tsx))
   - `/cart` ([src/app/cart/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/cart/page.tsx)) & `/checkout` ([src/app/checkout/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/checkout/page.tsx))
   - `/dashboard` ([src/app/dashboard/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/dashboard/page.tsx)) & `/profile` ([src/app/profile/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/profile/page.tsx))
-  - `/admin` ([src/app/admin/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/page.tsx)) & `/admin/orders` ([src/app/admin/orders/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/orders/page.tsx))
+  - `/admin` ([src/app/admin/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/page.tsx)), `/admin/orders` ([src/app/admin/orders/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/orders/page.tsx)), & `/admin/qris` ([src/app/admin/qris/page.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/app/admin/qris/page.tsx))
 - **API Routes (`src/app/api/`)**:
   - `POST /api/auth/login`, `POST /api/auth/register`, `GET|POST /api/auth/logout`
   - `GET|POST|PATCH|DELETE /api/cart`
   - `POST /api/checkout`
+  - `POST /api/qris/verify` (cek mutasi GoBiz / batalkan order QRIS & pulihkan stok)
   - `PATCH|DELETE /api/profile`
   - `POST|PATCH|DELETE /api/admin/products`
   - `PATCH|DELETE /api/admin/orders`
+  - `GET|PUT /api/admin/settings` (pengaturan QRIS statis & GoPay Merchant)
+  - `POST /api/gopay/test` & `POST /api/gopay/disconnect`

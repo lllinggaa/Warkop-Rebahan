@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
-import { getOrderByIdForUser } from "@/lib/db";
+import { getOrderByIdForUser, getPublicQrisConfig } from "@/lib/db";
+import { QrisCheckoutClient } from "@/components/QrisCheckoutClient";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,11 @@ export default async function CheckoutPage({
         </div>
       </div>
     );
+  }
+
+  if (order.payment_method.toUpperCase() === "QRIS") {
+    const qrisConfig = await getPublicQrisConfig();
+    return <QrisCheckoutClient initialOrder={order} qrisConfig={qrisConfig} />;
   }
 
   return (

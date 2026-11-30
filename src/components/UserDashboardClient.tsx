@@ -255,11 +255,15 @@ export function UserDashboardClient({
                   {orders.length > 0 ? (
                     orders.map((order) => {
                       let badgeClass = "bg-gray-500/20 text-gray-300";
-                      if (order.status === "Pending")
+                      if (
+                        order.status === "Pending" ||
+                        order.status === "Menunggu QRIS"
+                      )
                         badgeClass = "bg-yellow-500/20 text-yellow-400";
                       if (
                         order.status === "Ready To Pickup" ||
-                        order.status === "Completed"
+                        order.status === "Completed" ||
+                        order.status === "Paid"
                       )
                         badgeClass = "bg-green-500/20 text-green-400";
                       if (order.status === "Cancelled")
@@ -282,11 +286,21 @@ export function UserDashboardClient({
                               : order.payment_method}
                           </td>
                           <td className="py-5 text-right px-2">
-                            <span
-                              className={`px-3 py-1 rounded-lg text-xs font-bold uppercase ${badgeClass}`}
-                            >
-                              {order.status}
-                            </span>
+                            <div className="inline-flex items-center gap-2">
+                              {order.status === "Menunggu QRIS" && (
+                                <Link
+                                  href={`/checkout?order_id=${order.id}`}
+                                  className="px-3 py-1 rounded-lg text-xs font-bold uppercase bg-green-500 text-black hover:bg-green-400 transition-colors"
+                                >
+                                  Bayar QRIS
+                                </Link>
+                              )}
+                              <span
+                                className={`px-3 py-1 rounded-lg text-xs font-bold uppercase ${badgeClass}`}
+                              >
+                                {order.status}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       );

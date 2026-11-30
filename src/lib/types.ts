@@ -55,5 +55,23 @@ export interface Order {
   payment_method: string;
   address: string;
   created_at: string;
+  merchant_tx_id?: string | null;
   items?: OrderItem[];
 }
+
+export interface StoreSettings {
+  qrisStaticString: string | null;
+  qrisImage: string | null;
+  merchantName: string;
+  qrisNmid: string;
+  gopayEnabled: boolean;
+  gopayEmail: string;
+  gopayPassword: string;
+  gopayToken: string;
+  gopayMerchantId: string;
+}
+
+export type PublicQrisConfig = Pick<
+  StoreSettings,
+  "qrisStaticString" | "merchantName" | "qrisNmid" | "gopayEnabled"
+>;
