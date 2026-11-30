@@ -54,7 +54,7 @@ export function AdminOrdersClient({
     <div className="p-4 md:p-8 min-h-screen">
       <header className="max-w-7xl mx-auto nav-bar rounded-2xl px-4 md:px-7 py-3.5 mb-8 sticky top-3 z-50 shadow-2xl">
         <div className="flex justify-between items-center gap-4">
-          <WarkopLogo href="/" suffix="ORDERS" />
+          <WarkopLogo href="/" />
           <nav className="hidden md:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
             <Link
               href="/admin"

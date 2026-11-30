@@ -161,28 +161,68 @@ export function AdminQrisSettingsClient({
 
   return (
     <div className="p-4 md:p-6 min-h-screen">
-      <header className="max-w-7xl mx-auto flex justify-between items-center px-8 py-4 nav-bar mb-10 sticky top-4 z-50 rounded-2xl shadow-2xl">
-        <WarkopLogo href="/" suffix="QRIS" />
-        <nav className="hidden md:flex gap-8 text-xs font-semibold uppercase tracking-wider text-gray-300">
-          <Link href="/admin" className="hover:text-green-400 transition-colors">
+      <header className="max-w-7xl mx-auto nav-bar rounded-2xl px-4 md:px-7 py-3.5 mb-8 sticky top-3 z-50 shadow-2xl">
+        <div className="flex justify-between items-center gap-4">
+          <WarkopLogo href="/" />
+          <nav className="hidden md:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
+            <Link
+              href="/admin"
+              className="px-3.5 py-2 rounded-xl text-gray-300 hover:text-green-400 hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              Inventory
+            </Link>
+            <Link
+              href="/admin/orders"
+              className="px-3.5 py-2 rounded-xl text-gray-300 hover:text-green-400 hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              Orders
+            </Link>
+            <Link
+              href="/admin/qris"
+              className="px-3.5 py-2 rounded-xl bg-green-500/15 text-green-400 border border-green-500/30 transition-colors cursor-pointer"
+            >
+              QRIS & GoPay
+            </Link>
+            <Link
+              href="/"
+              className="px-3.5 py-2 rounded-xl text-gray-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+            >
+              View Site
+            </Link>
+          </nav>
+          <a
+            href="/api/auth/logout"
+            className="bg-red-500/15 text-red-400 border border-red-500/30 px-3.5 py-2 rounded-xl text-xs font-bold uppercase hover:bg-red-500 hover:text-white transition-colors cursor-pointer"
+          >
+            Logout
+          </a>
+        </div>
+        <nav className="flex md:hidden items-center gap-2 overflow-x-auto pt-3 mt-3 border-t border-white/10 text-[11px] font-bold uppercase tracking-wider">
+          <Link
+            href="/admin"
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 text-gray-300"
+          >
             Inventory
           </Link>
-          <Link href="/admin/orders" className="hover:text-green-400 transition-colors">
+          <Link
+            href="/admin/orders"
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 text-gray-300"
+          >
             Orders
           </Link>
-          <Link href="/admin/qris" className="text-green-400">
+          <Link
+            href="/admin/qris"
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-green-500/15 text-green-400 border border-green-500/30"
+          >
             QRIS & GoPay
           </Link>
-          <Link href="/" className="hover:text-green-400 transition-colors">
-            View Site
+          <Link
+            href="/"
+            className="shrink-0 px-3 py-1.5 rounded-lg bg-white/5 text-gray-300"
+          >
+            Store
           </Link>
         </nav>
-        <a
-          href="/api/auth/logout"
-          className="bg-red-500/15 text-red-400 border border-red-500/30 px-4 py-2 rounded-xl text-xs font-bold uppercase hover:bg-red-500 hover:text-white transition-colors"
-        >
-          Logout
-        </a>
       </header>
 
       <main className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-8">

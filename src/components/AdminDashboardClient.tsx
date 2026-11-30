@@ -44,6 +44,7 @@ export function AdminDashboardClient({
   const [message, setMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
+  const [showAddForm, setShowAddForm] = useState(false);
 
   // New product form state (price in full Rupiah, e.g. 15000)
   const [name, setName] = useState("");
@@ -120,6 +121,7 @@ export function AdminDashboardClient({
         setPriceRp("");
         setStock("");
         setImage(null);
+        setShowAddForm(false);
         setMessage(`Menu "${data.product.name}" berhasil ditambahkan!`);
         router.refresh();
       } else {
@@ -201,13 +203,13 @@ export function AdminDashboardClient({
 
   return (
     <div className="min-h-screen px-4 py-4 md:px-6 md:py-6">
-      {/* Top Sticky Admin Header */}
+      {/* Top Sticky Navbar */}
       <header className="max-w-7xl mx-auto nav-bar rounded-2xl px-4 md:px-7 py-3.5 mb-6 sticky top-3 z-50 shadow-2xl">
         <div className="flex items-center justify-between gap-4">
-          <WarkopLogo href="/" suffix="Admin" />
+          <WarkopLogo href="/" />
 
           <nav
-            aria-label="Admin Navigation"
+            aria-label="Navigasi Dashboard"
             className="hidden md:flex items-center gap-2 text-xs font-semibold uppercase tracking-wider"
           >
             <a
@@ -264,7 +266,7 @@ export function AdminDashboardClient({
 
         {/* Mobile Quick Navigation Pills */}
         <nav
-          aria-label="Mobile Admin Navigation"
+          aria-label="Navigasi Mobile"
           className="flex md:hidden items-center gap-2 overflow-x-auto pt-3 mt-3 border-t border-white/10 text-[11px] font-bold uppercase tracking-wider"
         >
           <a
@@ -300,7 +302,7 @@ export function AdminDashboardClient({
         </nav>
       </header>
 
-      <div className="max-w-7xl mx-auto space-y-6">
+      <main className="max-w-7xl mx-auto space-y-6">
         {/* Storage Fallback Warning */}
         {storageMode === "cookie-fallback" ? (
           <div className="p-4 bg-amber-500/15 border border-amber-500/30 text-amber-200 text-xs leading-relaxed rounded-2xl">
@@ -315,9 +317,12 @@ export function AdminDashboardClient({
           </div>
         ) : null}
 
-        {/* Toast Banner */}
+        {/* Feedback Toast Banner */}
         {message ? (
-          <div className="flex items-center justify-between gap-3 p-4 bg-green-500/15 border border-green-500/30 text-green-300 text-xs font-medium rounded-2xl">
+          <div
+            role="status"
+            className="flex items-center justify-between gap-3 p-4 bg-green-500/15 border border-green-500/30 text-green-300 text-xs font-medium rounded-2xl"
+          >
             <span>{message}</span>
             <button
               type="button"
@@ -329,7 +334,7 @@ export function AdminDashboardClient({
           </div>
         ) : null}
 
-        {/* Bento KPI Summary Strip */}
+        {/* Bento KPI Summary Strip (Full-width, symmetrical) */}
         <section
           aria-label="Ringkasan Toko"
           className="grid grid-cols-2 lg:grid-cols-4 gap-4"
@@ -383,36 +388,88 @@ export function AdminDashboardClient({
           </div>
         </section>
 
-        {/* Main Workspace Grid */}
-        <main className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-          {/* Left Sticky Column: Add New Product */}
-          <aside className="xl:col-span-4 xl:sticky xl:top-24">
-            <div className="oled-card p-6 border-t-4 border-green-500 shadow-xl">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-green-400 flex items-center gap-2">
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    className="h-4 w-4"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    aria-hidden="true"
-                  >
+        {/* Full-Width Inventory & Setting Harga Section */}
+        <section
+          id="inventory"
+          className="oled-card p-5 md:p-7 shadow-xl scroll-mt-24 space-y-6"
+        >
+          {/* Section Header + Search + Add Menu CTA */}
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/10">
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2 text-green-400">
+                <span className="w-2 h-2 bg-green-500 rounded-full" />
+                Inventory & Setting Harga
+              </h2>
+              <p className="text-xs text-gray-400 mt-1">
+                Atur kategori, harga jual (Rupiah), dan stok menu secara langsung.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari menu..."
+                aria-label="Cari menu"
+                className="w-full sm:w-60 px-3.5 py-2.5 rounded-xl text-xs field-input"
+              />
+              <button
+                type="button"
+                onClick={() => setShowAddForm((prev) => !prev)}
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer shrink-0 ${
+                  showAddForm
+                    ? "bg-white/10 text-white border border-white/20 hover:bg-white/15"
+                    : "bg-green-500 text-black hover:bg-green-400 shadow-lg shadow-green-500/20"
+                }`}
+              >
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="h-4 w-4"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  {showAddForm ? (
+                    <path
+                      d="M6 18L18 6M6 6l12 12"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ) : (
                     <path
                       d="M12 4v16m8-8H4"
                       strokeWidth="2"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
-                  </svg>
+                  )}
+                </svg>
+                {showAddForm ? "Tutup Form" : "Tambah Menu"}
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible Full-Width Add Menu Form (No Stuck Sidebar) */}
+          {showAddForm ? (
+            <form
+              onSubmit={handleCreateProduct}
+              className="p-5 md:p-6 rounded-2xl bg-[#070b11] border border-green-500/30 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-green-400">
                   Tambah Menu Baru
-                </h2>
-                <span className="text-[10px] font-mono uppercase text-gray-400">
-                  Catalog
-                </span>
+                </h3>
+                {Number(priceRp) > 0 ? (
+                  <span className="text-xs font-mono font-bold text-green-300">
+                    Harga Jual: {formatRupiah(Number(priceRp))}
+                  </span>
+                ) : null}
               </div>
 
-              <form onSubmit={handleCreateProduct} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
                   <label
                     htmlFor="new-prod-name"
@@ -425,7 +482,7 @@ export function AdminDashboardClient({
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Contoh: Kopi Susu Gula Aren"
+                    placeholder="Kopi Susu Gula Aren"
                     required
                     className="w-full p-3 rounded-xl text-xs field-input"
                   />
@@ -446,7 +503,7 @@ export function AdminDashboardClient({
                     className="w-full p-3 rounded-xl text-xs field-input cursor-pointer bg-[#05070a]"
                   >
                     <option value="" disabled className="bg-[#05070a]">
-                      Pilih Kategori Produk
+                      Pilih Kategori
                     </option>
                     {CATEGORY_OPTIONS.map((opt) => (
                       <option
@@ -462,77 +519,72 @@ export function AdminDashboardClient({
 
                 <div>
                   <label
-                    htmlFor="new-prod-desc"
+                    htmlFor="new-prod-price"
                     className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
                   >
-                    Deskripsi
+                    Harga (Rp)
                   </label>
-                  <textarea
-                    id="new-prod-desc"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Keterangan singkat menu..."
-                    rows={2}
-                    required
-                    className="w-full p-3 rounded-xl text-xs resize-none field-input"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label
-                      htmlFor="new-prod-price"
-                      className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
-                    >
-                      Harga (Rp)
-                    </label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-gray-400">
-                        Rp
-                      </span>
-                      <input
-                        id="new-prod-price"
-                        type="number"
-                        min={500}
-                        step={500}
-                        value={priceRp}
-                        onChange={(e) => setPriceRp(e.target.value)}
-                        placeholder="15000"
-                        required
-                        className="w-full pl-9 pr-3 py-3 rounded-xl text-xs font-mono tabular-nums field-input"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <label
-                      htmlFor="new-prod-stock"
-                      className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
-                    >
-                      Stok Awal
-                    </label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-gray-400">
+                      Rp
+                    </span>
                     <input
-                      id="new-prod-stock"
+                      id="new-prod-price"
                       type="number"
-                      min={0}
-                      value={stock}
-                      onChange={(e) => setStock(e.target.value)}
-                      placeholder="20"
+                      min={500}
+                      step={500}
+                      value={priceRp}
+                      onChange={(e) => setPriceRp(e.target.value)}
+                      placeholder="15000"
                       required
-                      className="w-full p-3 rounded-xl text-xs font-mono tabular-nums field-input"
+                      className="w-full pl-9 pr-3 py-3 rounded-xl text-xs font-mono tabular-nums field-input"
                     />
                   </div>
                 </div>
 
-                {Number(priceRp) > 0 && (
-                  <p className="text-[11px] text-green-400 font-mono">
-                    Preview harga jual: {formatRupiah(Number(priceRp))}
-                  </p>
-                )}
+                <div>
+                  <label
+                    htmlFor="new-prod-stock"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
+                  >
+                    Stok Awal
+                  </label>
+                  <input
+                    id="new-prod-stock"
+                    type="number"
+                    min={0}
+                    value={stock}
+                    onChange={(e) => setStock(e.target.value)}
+                    placeholder="20"
+                    required
+                    className="w-full p-3 rounded-xl text-xs font-mono tabular-nums field-input"
+                  />
+                </div>
+              </div>
 
-                <div className="p-3.5 bg-white/[0.03] border border-dashed border-white/15 rounded-xl">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+                <div className="lg:col-span-6">
+                  <label
+                    htmlFor="new-prod-desc"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
+                  >
+                    Deskripsi Singkat
+                  </label>
+                  <input
+                    id="new-prod-desc"
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    placeholder="Keterangan menu, level pedas, varian, dll..."
+                    required
+                    className="w-full p-3 rounded-xl text-xs field-input"
+                  />
+                </div>
+
+                <div className="lg:col-span-4">
                   <label
                     htmlFor="new-prod-img"
-                    className="text-[11px] text-gray-300 font-semibold uppercase tracking-wider block mb-2"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300 mb-1.5"
                   >
                     Foto Menu
                   </label>
@@ -541,153 +593,126 @@ export function AdminDashboardClient({
                     type="file"
                     accept="image/*"
                     onChange={(e) => setImage(e.target.files?.[0] ?? null)}
-                    className="w-full text-xs text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:bg-green-500/20 file:text-green-400 file:border-0 file:font-semibold cursor-pointer"
+                    className="w-full p-2 bg-white/[0.03] border border-white/10 rounded-xl text-xs text-gray-300 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:bg-green-500/20 file:text-green-400 file:border-0 file:font-semibold cursor-pointer"
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={creating}
-                  className="w-full bg-green-500 hover:bg-green-400 text-black font-bold py-3.5 rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer shadow-lg shadow-green-500/20 disabled:opacity-60"
-                >
-                  {creating ? "Menyimpan Menu..." : "Publish Menu"}
-                </button>
-              </form>
-            </div>
-          </aside>
-
-          {/* Right Main Column: Inventory + Live Orders */}
-          <div className="xl:col-span-8 space-y-6">
-            {/* Inventory Management Section */}
-            <section
-              id="inventory"
-              className="oled-card p-6 md:p-7 shadow-xl scroll-mt-28"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-white/10">
-                <div>
-                  <h2 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2 text-green-400">
-                    <span className="w-2 h-2 bg-green-500 rounded-full" />
-                    Inventory & Setting Harga
-                  </h2>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Ubah kategori, harga jual (Rupiah), dan stok menu secara langsung.
-                  </p>
-                </div>
-
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari menu..."
-                  aria-label="Cari menu"
-                  className="w-full sm:w-56 px-3.5 py-2 rounded-xl text-xs field-input"
-                />
-              </div>
-
-              {/* Category Filter Pills */}
-              <div className="flex flex-wrap gap-2 mb-5">
-                {[
-                  { value: "ALL", label: `Semua (${products.length})` },
-                  ...CATEGORY_OPTIONS.map((c) => ({
-                    value: c.value,
-                    label: `${c.label} (${
-                      products.filter((p) => p.category === c.value).length
-                    })`,
-                  })),
-                ].map((tab) => (
+                <div className="lg:col-span-2">
                   <button
-                    key={tab.value}
-                    type="button"
-                    onClick={() => setCategoryFilter(tab.value)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer border ${
-                      categoryFilter === tab.value
-                        ? "bg-green-500 text-black border-green-500"
-                        : "bg-white/[0.03] text-gray-300 border-white/10 hover:border-green-500/50 hover:text-green-400"
-                    }`}
+                    type="submit"
+                    disabled={creating}
+                    className="w-full h-[42px] bg-green-500 hover:bg-green-400 text-black font-bold rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer shadow-lg shadow-green-500/20 disabled:opacity-60"
                   >
-                    {tab.label}
+                    {creating ? "Menyimpan..." : "Publish"}
                   </button>
-                ))}
-              </div>
-
-              {filteredProducts.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {filteredProducts.map((row) => (
-                    <ProductRowCard
-                      key={row.id}
-                      product={row}
-                      onUpdate={handleUpdateProduct}
-                      onDelete={handleDeleteProduct}
-                    />
-                  ))}
                 </div>
-              ) : (
-                <div className="py-12 text-center text-xs text-gray-400 border border-dashed border-white/10 rounded-2xl">
-                  Tidak ada menu yang cocok dengan filter saat ini.
-                </div>
-              )}
-            </section>
-
-            {/* Live Orders Section */}
-            <section
-              id="orders"
-              className="oled-card p-6 md:p-7 shadow-xl scroll-mt-28"
-            >
-              <div className="flex items-center justify-between gap-3 pb-5 mb-5 border-b border-white/10">
-                <div>
-                  <h2 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2 text-green-400">
-                    <span className="w-2 h-2 bg-green-500 rounded-full" />
-                    Live Orders
-                  </h2>
-                  <p className="text-xs text-gray-400 mt-1">
-                    Pantau pesanan masuk, metode bayar, dan perbarui status antrean.
-                  </p>
-                </div>
-                <Link
-                  href="/admin/orders"
-                  className="text-[11px] font-bold uppercase tracking-wider text-green-400 hover:text-green-300 transition-colors"
-                >
-                  Lihat Analytics &rarr;
-                </Link>
               </div>
+            </form>
+          ) : null}
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="text-gray-400 border-b border-white/10 uppercase tracking-wider font-bold text-[11px]">
-                      <th className="pb-3 px-2">Order</th>
-                      <th className="pb-3 px-2">Catatan / Meja</th>
-                      <th className="pb-3 px-2">Total</th>
-                      <th className="pb-3 px-2">Status</th>
-                      <th className="pb-3 px-2 text-right">Update</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/5">
-                    {orders.length > 0 ? (
-                      orders.map((order) => (
-                        <OrderStatusRow
-                          key={order.id}
-                          order={order}
-                          onUpdate={handleUpdateOrderStatus}
-                        />
-                      ))
-                    ) : (
-                      <tr>
-                        <td
-                          colSpan={5}
-                          className="py-12 text-center text-gray-400 text-xs"
-                        >
-                          Belum ada pesanan masuk.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+          {/* Category Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {[
+              { value: "ALL", label: `Semua (${products.length})` },
+              ...CATEGORY_OPTIONS.map((c) => ({
+                value: c.value,
+                label: `${c.label} (${
+                  products.filter((p) => p.category === c.value).length
+                })`,
+              })),
+            ].map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => setCategoryFilter(tab.value)}
+                className={`px-3.5 py-1.5 rounded-lg text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer border ${
+                  categoryFilter === tab.value
+                    ? "bg-green-500 text-black border-green-500"
+                    : "bg-white/[0.03] text-gray-300 border-white/10 hover:border-green-500/50 hover:text-green-400"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-        </main>
-      </div>
+
+          {/* 3-Column Balanced Product Grid */}
+          {filteredProducts.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {filteredProducts.map((row) => (
+                <ProductRowCard
+                  key={row.id}
+                  product={row}
+                  onUpdate={handleUpdateProduct}
+                  onDelete={handleDeleteProduct}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="py-12 text-center text-xs text-gray-400 border border-dashed border-white/10 rounded-2xl">
+              Tidak ada menu yang cocok dengan filter saat ini.
+            </div>
+          )}
+        </section>
+
+        {/* Full-Width Live Orders Section */}
+        <section
+          id="orders"
+          className="oled-card p-5 md:p-7 shadow-xl scroll-mt-24"
+        >
+          <div className="flex items-center justify-between gap-3 pb-5 mb-5 border-b border-white/10">
+            <div>
+              <h2 className="text-sm font-bold uppercase tracking-wider flex items-center gap-2 text-green-400">
+                <span className="w-2 h-2 bg-green-500 rounded-full" />
+                Live Orders
+              </h2>
+              <p className="text-xs text-gray-400 mt-1">
+                Pantau pesanan masuk, metode bayar, dan perbarui status antrean.
+              </p>
+            </div>
+            <Link
+              href="/admin/orders"
+              className="text-[11px] font-bold uppercase tracking-wider text-green-400 hover:text-green-300 transition-colors"
+            >
+              Lihat Analytics &rarr;
+            </Link>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="text-gray-400 border-b border-white/10 uppercase tracking-wider font-bold text-[11px]">
+                  <th className="pb-3 px-3">Order</th>
+                  <th className="pb-3 px-3">Catatan / Meja</th>
+                  <th className="pb-3 px-3">Total</th>
+                  <th className="pb-3 px-3">Status</th>
+                  <th className="pb-3 px-3 text-right">Update</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/5">
+                {orders.length > 0 ? (
+                  orders.map((order) => (
+                    <OrderStatusRow
+                      key={order.id}
+                      order={order}
+                      onUpdate={handleUpdateOrderStatus}
+                    />
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan={5}
+                      className="py-12 text-center text-gray-400 text-xs"
+                    >
+                      Belum ada pesanan masuk.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
 
       <footer className="py-12 text-center text-gray-400 text-xs">
         &copy; 2026 | WARKOP REBAHAN
@@ -762,7 +787,7 @@ function ProductRowCard({
   }
 
   return (
-    <div className="bg-[#070b11] border border-white/10 hover:border-green-500/30 transition-colors p-4 rounded-2xl flex flex-col gap-3.5">
+    <div className="bg-[#070b11] border border-white/10 hover:border-green-500/30 transition-colors p-4 rounded-2xl flex flex-col justify-between gap-4">
       <div className="flex gap-3.5 items-start">
         <img
           src={product.image}
@@ -923,7 +948,7 @@ function OrderStatusRow({
 
   return (
     <tr className="hover:bg-white/[0.02] transition-colors">
-      <td className="py-3.5 px-2 whitespace-nowrap">
+      <td className="py-3.5 px-3 whitespace-nowrap">
         <div className="font-mono font-bold text-green-400">#{order.id}</div>
         <div className="text-[10px] uppercase text-gray-400 mt-0.5">
           {order.payment_method.toUpperCase() === "COD"
@@ -931,13 +956,13 @@ function OrderStatusRow({
             : order.payment_method}
         </div>
       </td>
-      <td className="py-3.5 px-2 text-gray-200 max-w-[200px] truncate">
+      <td className="py-3.5 px-3 text-gray-200 max-w-[260px] truncate">
         {order.address || "-"}
       </td>
-      <td className="py-3.5 px-2 font-mono font-bold text-white tabular-nums whitespace-nowrap">
+      <td className="py-3.5 px-3 font-mono font-bold text-white tabular-nums whitespace-nowrap">
         {formatRupiah(order.total)}
       </td>
-      <td className="py-3.5 px-2 whitespace-nowrap">
+      <td className="py-3.5 px-3 whitespace-nowrap">
         <span
           className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase ${
             order.status === "Ready To Pickup" ||
@@ -952,7 +977,7 @@ function OrderStatusRow({
           {order.status}
         </span>
       </td>
-      <td className="py-3.5 px-2 text-right whitespace-nowrap">
+      <td className="py-3.5 px-3 text-right whitespace-nowrap">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -976,7 +1001,7 @@ function OrderStatusRow({
           <button
             type="submit"
             aria-label={`Update order #${order.id}`}
-            className="bg-green-500 text-black px-2.5 py-1.5 rounded-lg hover:bg-green-400 transition-colors cursor-pointer font-bold text-[11px]"
+            className="bg-green-500 text-black px-3 py-1.5 rounded-lg hover:bg-green-400 transition-colors cursor-pointer font-bold text-[11px]"
           >
             OK
           </button>
