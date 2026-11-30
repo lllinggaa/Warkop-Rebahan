@@ -8,7 +8,6 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"user" | "admin">("admin");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -20,7 +19,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, role }),
+        body: JSON.stringify({ email, password }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -49,7 +48,7 @@ export default function LoginPage() {
               Welcome Back
             </h1>
             <p className="text-green-400 text-xs font-semibold uppercase tracking-wider">
-              Sign in to Warkop Rebahan
+              Admin Login · Warkop Rebahan
             </p>
           </div>
 
@@ -95,30 +94,6 @@ export default function LoginPage() {
                   required
                   className="w-full p-3.5 rounded-xl text-sm field-input"
                 />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="login-role"
-                  className="block text-xs uppercase tracking-wider font-semibold mb-2 text-gray-300"
-                >
-                  Login As
-                </label>
-                <select
-                  id="login-role"
-                  value={role}
-                  onChange={(e) =>
-                    setRole(e.target.value === "admin" ? "admin" : "user")
-                  }
-                  className="w-full p-3.5 rounded-xl text-sm field-input cursor-pointer bg-[#05070a]"
-                >
-                  <option value="user" className="bg-[#05070a]">
-                    Customer / User
-                  </option>
-                  <option value="admin" className="bg-[#05070a]">
-                    Store Administrator
-                  </option>
-                </select>
               </div>
             </div>
 

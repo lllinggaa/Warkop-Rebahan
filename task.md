@@ -23,6 +23,9 @@
   - Register dinonaktifkan (`/register` redirect ke `/`, `POST /api/auth/register` return `403`), tombol `Join`, `Create Account`, dan `Guest View` di `/login` dihapus
   - Pembeli dapat langsung **Add to Cart -> `/cart` -> Checkout QRIS -> `/dashboard`** tanpa membuat akun (`warkop_guest` signed cookie di [src/lib/auth.ts](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/lib/auth.ts))
   - Akun Admin default otomatis tersedia di semua mode penyimpanan (`admin@gmail.com` / `admin111`)
+- [x] Perbaikan Layout Admin (`ui-ux-pro-max` Dark Mode OLED) + Setting Harga Inventory + Login Tanpa Dropdown Role:
+  - Dropdown `Login As` di `/login` dihapus; `POST /api/auth/login` otomatis mendeteksi role akun (`admin` -> `/admin`, akun user biasa tetap bisa login ke `/dashboard` tanpa pilih role)
+  - Form Tambah Menu & kartu **Inventory & Setting Harga** di [src/components/AdminDashboardClient.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/AdminDashboardClient.tsx) menggunakan input **Harga (Rp)** penuh (mis. `15000`, dikonversi otomatis ke satuan DB `/ 1000`), filter kategori, pencarian menu, 4 kartu KPI ringkasan toko, serta navigasi mobile responsif di `/admin` & `/admin/orders`
 
 ## Penting untuk Vercel Production (Multi-Device: Pembeli di HP -> Admin di Laptop)
 Agar pesanan yang dibuat pembeli dari perangkat lain langsung muncul di `/admin` dan `/admin/orders`, pasang salah satu database berikut di **Vercel → Project Settings → Environment Variables** (lalu Redeploy):
