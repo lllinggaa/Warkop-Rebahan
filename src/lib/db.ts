@@ -1150,7 +1150,7 @@ export async function addToCart(
   if (!product) return { ok: false, error: "Produk tidak ditemukan." };
   if (product.stock <= 0) return { ok: false, error: "Stok produk habis." };
 
-  const unitPrice = product.price * 1000;
+  const unitPrice = Math.round(product.price * 1000);
   const pool = await getReadyPool();
   if (pool) {
     const [existing] = await pool.query<RowDataPacket[]>(

@@ -95,8 +95,8 @@ export function AdminDashboardClient({
   async function handleCreateProduct(e: React.FormEvent) {
     e.preventDefault();
     const numericRp = Number(priceRp);
-    if (!Number.isFinite(numericRp) || numericRp <= 0) {
-      alert("Masukkan harga dalam Rupiah yang valid (contoh: 15000).");
+    if (!Number.isFinite(numericRp) || numericRp < 50) {
+      alert("Masukkan harga minimal Rp 50 (contoh: 50, 500, 15000).");
       return;
     }
 
@@ -531,8 +531,8 @@ export function AdminDashboardClient({
                     <input
                       id="new-prod-price"
                       type="number"
-                      min={500}
-                      step={500}
+                      min={50}
+                      step={50}
                       value={priceRp}
                       onChange={(e) => setPriceRp(e.target.value)}
                       placeholder="15000"
@@ -764,8 +764,8 @@ function ProductRowCard({
     e.preventDefault();
     const numericRp = Number(priceRp);
     const numericStock = Number(stock);
-    if (!Number.isFinite(numericRp) || numericRp < 0) {
-      alert("Harga tidak valid.");
+    if (!Number.isFinite(numericRp) || numericRp < 50) {
+      alert("Harga minimal Rp 50.");
       return;
     }
     if (!Number.isFinite(numericStock) || numericStock < 0) {
@@ -884,8 +884,8 @@ function ProductRowCard({
               <input
                 id={`price-${product.id}`}
                 type="number"
-                min={0}
-                step={500}
+                min={50}
+                step={50}
                 value={priceRp}
                 onChange={(e) => {
                   setPriceRp(e.target.value);

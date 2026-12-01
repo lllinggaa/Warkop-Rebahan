@@ -25,7 +25,7 @@
   - Akun Admin default otomatis tersedia di semua mode penyimpanan (`admin@gmail.com` / `admin111`)
 - [x] Perbaikan Layout Admin (`ui-ux-pro-max` Dark Mode OLED) + Setting Harga Inventory + Login Tanpa Dropdown Role:
   - Dropdown `Login As` di `/login` dihapus; `POST /api/auth/login` otomatis mendeteksi role akun (`admin` -> `/admin`, akun user biasa tetap bisa login ke `/dashboard` tanpa pilih role)
-  - Form Tambah Menu & kartu **Inventory & Setting Harga** di [src/components/AdminDashboardClient.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/AdminDashboardClient.tsx) menggunakan layout full-width simetris (tanpa sidebar kiri sticky yang desinkron), grid 3 kolom, form Tambah Menu collapsible, input **Harga (Rp)** penuh (otomatis dikonversi `/ 1000`), filter kategori, pencarian menu, 4 kartu KPI, serta logo navbar bersih tanpa suffix `Admin`
+  - Form Tambah Menu & kartu **Inventory & Setting Harga** di [src/components/AdminDashboardClient.tsx](file:///C:/Users/Administrator/Documents/warkop-rebahan/src/components/AdminDashboardClient.tsx) menggunakan layout full-width simetris (tanpa sidebar kiri sticky yang desinkron), grid 3 kolom, form Tambah Menu collapsible, input **Harga (Rp)** penuh (minimal Rp 50, kelipatan Rp 50, otomatis dikonversi `/ 1000`), filter kategori, pencarian menu, 4 kartu KPI, serta logo navbar bersih tanpa suffix `Admin`
 
 ## Penting untuk Vercel Production (Multi-Device: Pembeli di HP -> Admin di Laptop)
 Agar pesanan yang dibuat pembeli dari perangkat lain langsung muncul di `/admin` dan `/admin/orders`, pasang salah satu database berikut di **Vercel → Project Settings → Environment Variables** (lalu Redeploy):
